@@ -12,6 +12,9 @@ on:
     paths:
       - 'apps/webdock/**'
       - '.github/workflows/webdock.yml'
+concurrency:
+  group: webdock-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -58,23 +61,61 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   release:
-    if: startsWith(github.ref, 'refs/tags/webdock-v')
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/webdock-v'))
     needs: build
     runs-on: ubuntu-latest
+    concurrency:
+      group: webdock-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: webdock-*
-          path: dist
-      - name: Publish release
+          path: artifacts
+      - name: Publish or update release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          SOURCE_SHA: ${{ github.sha }}
+        shell: bash
         run: |
-          mapfile -t files < <(find dist -type f -name '*.fpk' | sort)
-          test "${#files[@]}" -eq 2
-          (cd dist && find . -name '*.fpk' -exec sha256sum {} + > SHA256SUMS)
-          gh release create "$TAG" "${files[@]}" dist/SHA256SUMS --verify-tag --generate-notes
+          set -euo pipefail
+          version="$(sed -n 's/^version=//p' apps/webdock/package/manifest)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="webdock-v$version"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF" != "refs/tags/$tag" ]]; then
+            echo "Tag must match manifest version" >&2
+            exit 1
+          fi
+          mkdir -p release-assets
+          for arch in amd64 arm64; do
+            name="webdock-$version-$arch.fpk"
+            src="artifacts/webdock-$arch/$name"
+            test -s "$src"
+            cp "$src" release-assets/
+          done
+          (cd release-assets && sha256sum *.fpk > SHA256SUMS)
+          cat > release-notes.md <<EOF
+          ## WebDock $version
+
+          fnOS 网页工作台：书签管理、iframe 网页访问和可用性检测。
+
+          - AMD64：Intel / AMD 设备
+          - ARM64：ARM 设备
+          - SHA256SUMS：安装包校验文件
+
+          本次构建源码：[\`$SOURCE_SHA\`](https://github.com/$GH_REPO/commit/$SOURCE_SHA)
+
+          同版本自动更新安装包，已有版本标签不移动；请以上述提交为实际构建来源。
+
+          当前为测试包，尚未完成 fnOS 真机兼容性及官方签名验证。
+          EOF
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release-assets/*.fpk release-assets/SHA256SUMS --clobber
+            gh release edit "$tag" --title "WebDock v$version" --notes-file release-notes.md
+          else
+            gh release create "$tag" release-assets/*.fpk release-assets/SHA256SUMS --target "$SOURCE_SHA" --title "WebDock v$version" --notes-file release-notes.md
+          fi
