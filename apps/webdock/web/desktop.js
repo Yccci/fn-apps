@@ -29,7 +29,7 @@ function placeTile(t,x,y){
 function addTile(kind,ref='',w=2,h=2){
  const existing=desktop.tiles.find(t=>t.kind===kind&&t.ref===ref);
  if(existing){if(existing.hidden){existing.hidden=false;placeTile(existing,existing.x,existing.y);}return existing;}
- if(desktop.tiles.length>=220)throw Error('组件数量已达上限');
+ if(desktop.tiles.length>=403)throw Error('组件数量已达上限');
  const t={id:'t-'+(crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)),kind,ref,x:0,y:0,w,h,hidden:false};
  Object.assign(t,firstCell(t,desktop.tiles.filter(z=>!z.hidden)));desktop.tiles.push(t);return t;
 }
@@ -95,7 +95,7 @@ function bookmarkNode(b,group){
 function stepBookmark(b,delta){
  const rows=orderedBookmarks(items.filter(x=>categoryOf(x)===categoryOf(b)));
  const i=rows.findIndex(x=>x.id===b.id),other=rows[i+delta];
- if(other)moveBookmark(b.id,other.id,categoryOf(b));
+ if(other){const a=desktop.order.indexOf(b.id),z=desktop.order.indexOf(other.id);[desktop.order[a],desktop.order[z]]=[desktop.order[z],desktop.order[a]];render();}
 }
 async function moveBookmark(id,before,group){
  if(!desktopEditing||desktopSaving||id===before)return;
@@ -157,7 +157,7 @@ function tickDesktop(){
  for(const n of grid.querySelectorAll('.desk-date'))n.textContent=now.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
 }
 function renderDesktop(){
- if(!desktopReady)return;
+ if(!desktopReady||!bookmarksLoaded)return;
  reconcileDesktop();themeDesktop();
  dashboard.classList.toggle('desk-editing',desktopEditing);
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
@@ -173,7 +173,7 @@ function renderDesktop(){
 }
 function renderSidebarOnly(){render();}
 function beginDesktop(){
- if(!desktopReady||desktopSaving)return;
+ if(!desktopReady||!bookmarksLoaded||desktopSaving)return;
  if(!desktopEditing){savedDesktop=cloneDesktop(desktop);desktopEditing=true;renderDesktop();}
 }
 async function saveDesktop(){
@@ -193,7 +193,7 @@ grid.addEventListener('drop',e=>{
  if(!desktopEditing||desktopDrag?.type!=='tile')return;e.preventDefault();
  const t=desktop.tiles.find(z=>z.id===desktopDrag.id);desktopDrag=null;if(!t)return;
  const rect=grid.getBoundingClientRect(),gap=desktop.gap,step=(rect.width+gap)/6;
- if(grid.clientWidth<690){const target=e.target.closest('.desk-tile');if(target){const i=[...grid.querySelectorAll('.desk-tile')].indexOf(target),other=desktop.tiles.filter(z=>!z.hidden).sort((a,b)=>a.y-b.y||a.x-b.x)[i];if(other){placeTile(t,other.x,other.y);renderDesktop();}}return;}
+ if(getComputedStyle(grid).gridTemplateColumns.split(' ').length!==6){const target=e.target.closest('.desk-tile');if(target){const i=[...grid.querySelectorAll('.desk-tile')].indexOf(target),other=desktop.tiles.filter(z=>!z.hidden).sort((a,b)=>a.y-b.y||a.x-b.x)[i];if(other){placeTile(t,other.x,other.y);renderDesktop();}}return;}
  placeTile(t,Math.floor((e.clientX-rect.left)/step),Math.floor((e.clientY-rect.top)/(112+gap)));renderDesktop();
 });
 let tileEditing=null;
@@ -233,7 +233,7 @@ let settingWallpaper='';
 function openSettings(){
  beginDesktop();if(!desktopEditing)return;
  for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=desktop[k];else input.value=desktop[k];}
- settingWallpaper=desktop.wallpaper;
+ settingWallpaper=desktop.wallpaper;syncSettingRanges();
  $('pref-wallpaper').value=settingWallpaper.startsWith('data:')?'':settingWallpaper;$('pref-file').value='';
  $('pref-file-info').textContent=settingWallpaper.startsWith('data:')?'已保存本地图片':'支持 PNG/JPEG，最大 2 MB';
  $('settings-dialog').showModal();
@@ -249,7 +249,7 @@ $('settings-form').onsubmit=e=>{
  }catch(err){alert(err.message);}
 };
 $('settings-close').onclick=()=>$('settings-dialog').close();
-$('settings-reset').onclick=()=>{const d=desktopDefaults();for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=d[k];else input.value=d[k];}settingWallpaper='';$('pref-wallpaper').value='';$('pref-file').value='';$('pref-file-info').textContent='已恢复默认外观';};
+$('settings-reset').onclick=()=>{const d=desktopDefaults();for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=d[k];else input.value=d[k];}syncSettingRanges();settingWallpaper='';$('pref-wallpaper').value='';$('pref-file').value='';$('pref-file-info').textContent='已恢复默认外观';};
 let iconImage='';
 function openBookmarkOptions(b){
  iconEditing=b;const p=desktop.icons[b.id]||{};iconImage=p.image||'';
@@ -259,7 +259,7 @@ function openBookmarkOptions(b){
 $('bookmark-icon-file').onchange=async()=>{try{iconImage=await readLocalImage($('bookmark-icon-file').files[0],128<<10);$('bookmark-icon-url').value='';}catch(e){alert(e.message);}};
 $('bookmark-icon-clear').onclick=()=>{iconImage='';$('bookmark-icon-url').value='';$('bookmark-icon-file').value='';};
 $('bookmark-option-form').onsubmit=async e=>{
- e.preventDefault();if(!iconEditing||!desktopReady)return;
+ e.preventDefault();if(!iconEditing||!desktopReady||!bookmarksLoaded)return;
  try{const raw=$('bookmark-icon-url').value.trim(),p={image:raw?imageURL(raw):iconImage.startsWith('data:')?iconImage:'',open:$('bookmark-open-mode').value};
  if(desktopEditing){desktop.icons[iconEditing.id]=p;}
  else{const next=cloneDesktop(desktop);next.icons[iconEditing.id]=p;desktop=await api('desktop','PUT',next);}
@@ -274,4 +274,7 @@ $('desktop-edit').onclick=beginDesktop;$('desktop-done').onclick=saveDesktop;$('
 $('desktop-new').onclick=()=>edit();
 $('desktop-wallpaper').onerror=()=>{$('desktop-wallpaper').hidden=true;note('壁纸加载失败，已显示备用背景');};
 setInterval(tickDesktop,15000);
-(async()=>{try{desktop=await api('desktop');desktopReady=true;render();}catch(e){note('无法读取桌面配置：'+e.message);desktopReady=true;desktop=desktopDefaults();render();$('desktop-edit').disabled=true;$('desktop-settings').disabled=true;}})();
+(async()=>{try{desktop=await api('desktop');await initialBookmarks;desktopReady=true;render();}catch(e){note('无法读取桌面配置：'+e.message);desktopReady=true;desktop=desktopDefaults();await initialBookmarks;render();$('desktop-edit').disabled=true;$('desktop-settings').disabled=true;}})();
+
+function syncSettingRanges(){for(const o of document.querySelectorAll('output[data-for]')){const input=$(o.dataset.for);o.value=input.value;}}
+for(const input of $('settings-dialog').querySelectorAll('input[type=range]'))input.addEventListener('input',syncSettingRanges);
