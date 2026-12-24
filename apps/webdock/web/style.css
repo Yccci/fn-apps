@@ -455,3 +455,16 @@ button:focus-visible, input:focus-visible, select:focus-visible {outline:3px sol
 #dashboard .desktop-content #groups {position:relative;z-index:3}
 
 
+
+
+/* Large collections: bounded pages and a shelf for categories without desktop tiles. */
+.page-nav{display:flex;align-items:center;justify-content:space-between;gap:6px;flex:none;padding:5px 2px;grid-column:1/-1;font-size:11px}
+.page-nav button{flex:none;padding:4px 8px;min-width:28px;border-radius:8px}
+.desk-tile .page-nav button,.desktop-overflow .page-nav button{background:#ffffff20;color:inherit;border-color:#ffffff35}
+.page-nav button:disabled{opacity:.35;cursor:default}
+.page-nav span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desktop-overflow{position:relative;width:100%;margin-top:18px;padding:16px;border-radius:var(--desk-radius);background:#20374bc9;color:white}
+.desktop-overflow h2{font-size:14px;margin:0 0 12px}
+.overflow-apps{max-height:320px;overflow:auto}
+#groups select{max-width:min(80vw,360px);padding:7px 12px;border:0;border-radius:14px;background:var(--panel);color:var(--ink);font:inherit}
+.desk-tile .page-nav{margin-top:5px}
