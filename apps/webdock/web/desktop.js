@@ -271,7 +271,7 @@ $('lookup').oninput = () => {
 };
 $('filter-folders').oninput = renderFolders;
 const folderIcons={folder:'📁',server:'🖥',film:'🎬',music:'🎵',tools:'🛠',book:'📚',game:'🎮',star:'⭐',globe:'🌐',work:'💼',shopping:'🛍'};
-let editingFolder='',folderBusy=false,draggedFolder='';
+let editingFolder='',folderBusy=false,draggedFolder='',folderImage='';
 const folderDialog=$('folder-dialog');
 function folderControls(locked){
  folderBusy=locked;
@@ -291,6 +291,7 @@ function openFolderEditor(id=''){
  $('folder-dialog-title').textContent=f?'管理收藏夹':'新建收藏夹';
  $('folder-name').value=f?.name||'';
  $('folder-icon').value=f?.icon||'folder';
+ folderImage=f?.image||'';$('folder-image-url').value=folderImage.startsWith('data:')?'':folderImage;$('folder-image-file').value='';
  $('folder-manage').hidden=!f;
  $('folder-manage-count').textContent='包含 '+items.filter(b=>b.folderId===id).length+' 条书签';
  $('folder-target').replaceChildren();
@@ -314,9 +315,16 @@ async function changeFolder(data,close=true){
  finally{folderControls(false);}
 }
 $('folder-new').onclick=()=>openFolderEditor();
+$('folder-image-file').onchange=async()=>{
+ try{folderImage=await readLocalImage($('folder-image-file').files[0],128<<10);$('folder-image-url').value='';}catch(e){showError(e.message);}
+};
+$('folder-image-clear').onclick=()=>{folderImage='';$('folder-image-url').value='';$('folder-image-file').value='';};
 $('folder-form').onsubmit=e=>{
  e.preventDefault();
- changeFolder({action:editingFolder?'edit':'create',id:editingFolder,name:$('folder-name').value.trim(),icon:$('folder-icon').value});
+ try{
+ const raw=$('folder-image-url').value.trim(),image=raw?imageURL(raw):folderImage.startsWith('data:')?folderImage:'';
+ changeFolder({action:editingFolder?'edit':'create',id:editingFolder,name:$('folder-name').value.trim(),icon:$('folder-icon').value,image});
+ }catch(e){showError(e.message);}
 };
 $('folder-cancel').onclick=()=>{if(!folderBusy)folderDialog.close();};
 folderDialog.oncancel=e=>{if(folderBusy)e.preventDefault();};
@@ -356,7 +364,8 @@ function renderFolders(){
    selectedFolder=key;$('lookup').value='';pageStates.set('library',0);renderLibrary();dashboard.scrollTop=0;
    nav.querySelector('[aria-current=true]')?.focus({preventScroll:true});
   },'folder-tab');
-  if(f&&f.icon&&f.icon!=='folder')tab.append(el('span',folderIcons[f.icon]||'📁','folder-glyph'));
+  if(f?.image){const img=el('img','','folder-custom-icon');img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';img.draggable=false;img.onerror=()=>{img.replaceWith(el('span',folderIcons[f.icon]||'📁','folder-glyph'));};img.src=f.image;tab.append(img);}
+  else if(f&&f.icon&&f.icon!=='folder')tab.append(el('span',folderIcons[f.icon]||'📁','folder-glyph'));
   else paintAction(tab,'',key?'folder':'▦');
   tab.append(el('span',name,'folder-label'),el('small',String(key?counts.get(key)||0:items.length)));
   tab.setAttribute('aria-current',String(selectedFolder===key&&!$('lookup').value.trim()));
