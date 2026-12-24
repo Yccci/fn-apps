@@ -135,6 +135,7 @@ type App struct {
 	limitMu   sync.Mutex
 	tokens    map[string]time.Time
 	dev       bool
+	updates *updater
 }
 
 func (a *App) user(r *http.Request) (string, bool) {
@@ -166,6 +167,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(p, "/api/") {
 		if r.Method != "GET" && r.Header.Get("X-WebDock-Request") != "1" {
 			fail(w, 403, "request header required")
+			return
+		}
+		if p == "/api/update" || strings.HasPrefix(p, "/api/update/") {
+			a.updateAPI(w,r,p,admin)
 			return
 		}
 		if p == "/api/check" && r.Method == "POST" {
@@ -459,7 +464,7 @@ func main() {
 	if e := os.MkdirAll(*data, 0700); e != nil {
 		log.Fatal(e)
 	}
-	a := &App{store: Store{dir: *data}, allowFile: *allow, slots: make(chan struct{}, 4), tokens: map[string]time.Time{}, dev: *dev}
+	a := &App{store: Store{dir: *data}, allowFile: *allow, slots: make(chan struct{}, 4), tokens: map[string]time.Time{}, dev: *dev, updates: newUpdater()}
 	var l net.Listener
 	var e error
 	if *dev {
@@ -486,6 +491,7 @@ func main() {
 		defer cancel()
 		_ = s.Shutdown(c)
 	}()
+	a.updates.startCheck()
 	fmt.Println("WebDock ready")
 	if e = s.Serve(l); e != nil && !errors.Is(e, http.ErrServerClosed) {
 		log.Fatal(e)
