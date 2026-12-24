@@ -42,13 +42,14 @@ type Bookmark struct {
 	Name     string `json:"name"`
 	URL      string `json:"url"`
 	Category string `json:"category"`
+	FolderID string `json:"folderId,omitempty"`
 }
 type Store struct {
 	dir string
 	mu  sync.Mutex
 }
 
-func (s *Store) read(uid string) ([]Bookmark, error) {
+func (s *Store) readLegacy(uid string) ([]Bookmark, error) {
 	b := []Bookmark{}
 	raw, e := os.ReadFile(filepath.Join(s.dir, uid+".json"))
 	if os.IsNotExist(e) {
@@ -63,6 +64,10 @@ func (s *Store) read(uid string) ([]Bookmark, error) {
 	}
 	return b, e
 }
+func (s *Store) read(uid string) ([]Bookmark,error) {
+ l,e:=s.readLibrary(uid);if e!=nil{return nil,e};return l.view(),nil
+}
+// Kept for compatibility with test fixtures and legacy array export.
 func (s *Store) write(uid string, b []Bookmark) error {
 	f, e := os.CreateTemp(s.dir, ".bookmarks-")
 	if e != nil {
@@ -176,6 +181,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(w,200,map[string]any{"version":currentVersion(),"abi":runtimeABI})
 			return
 		}
+		if p == "/api/folders" {
+			a.foldersAPI(w,r,uid)
+			return
+		}
 		if p == "/api/desktop" {
 			a.desktopAPI(w,r,uid)
 			return
@@ -229,11 +238,12 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (a *App) bookmarks(w http.ResponseWriter, r *http.Request, uid, p string) {
 	a.store.mu.Lock()
 	defer a.store.mu.Unlock()
-	b, e := a.store.read(uid)
+	l, e := a.store.readLibrary(uid)
 	if e != nil {
 		fail(w, 500, "storage read failed")
 		return
 	}
+	b := l.Bookmarks
 	base := "/api/bookmarks"
 	id := strings.TrimPrefix(p, base+"/")
 	if p == base+"/import" {
@@ -253,18 +263,20 @@ func (a *App) bookmarks(w http.ResponseWriter, r *http.Request, uid, p string) {
 			if validate(&item)!=nil {fail(w,400,"invalid bookmark in import batch");return}
 			if seen[item.URL] {duplicates++;continue}
 			seen[item.URL]=true
+			if e:=l.assign(&item);e!=nil{fail(w,400,e.Error());return}
 			item.ID=newID()
 			b=append(b,item);added++
 		}
 		if len(b)>maxBookmarks {fail(w,409,fmt.Sprintf("bookmark limit: %d",maxBookmarks));return}
-		if added>0 && a.store.write(uid,b)!=nil {fail(w,500,"storage write failed");return}
+		l.Bookmarks=b
+		if added>0 && a.store.writeLibrary(uid,l)!=nil {fail(w,500,"storage write failed");return}
 		reply(w,200,map[string]int{"added":added,"duplicates":duplicates,"remaining":maxBookmarks-len(b)})
 		return
 	}
 	if p == base {
 		switch r.Method {
 		case "GET":
-			reply(w, 200, b)
+			reply(w, 200, l.view())
 			return
 		case "POST":
 			if len(b) >= maxBookmarks {
@@ -276,13 +288,15 @@ func (a *App) bookmarks(w http.ResponseWriter, r *http.Request, uid, p string) {
 				fail(w, 400, "invalid bookmark")
 				return
 			}
+			if e:=l.assign(&item);e!=nil{fail(w,400,e.Error());return}
 			item.ID = newID()
 			b = append(b, item)
-			if a.store.write(uid, b) != nil {
+			l.Bookmarks=b
+			if a.store.writeLibrary(uid,l) != nil {
 				fail(w, 500, "storage write failed")
 				return
 			}
-			reply(w, 201, item)
+			reply(w, 201, l.view()[len(b)-1])
 			return
 		default:
 			w.WriteHeader(405)
@@ -304,17 +318,20 @@ func (a *App) bookmarks(w http.ResponseWriter, r *http.Request, uid, p string) {
 				fail(w, 400, "invalid bookmark")
 				return
 			}
+			if e:=l.assign(&n);e!=nil{fail(w,400,e.Error());return}
 			n.ID = id
 			b[i] = n
-			if a.store.write(uid, b) != nil {
+			l.Bookmarks=b
+			if a.store.writeLibrary(uid,l) != nil {
 				fail(w, 500, "storage write failed")
 				return
 			}
-			reply(w, 200, n)
+			reply(w, 200, l.view()[i])
 			return
 		case "DELETE":
 			b = append(b[:i], b[i+1:]...)
-			if a.store.write(uid, b) != nil {
+			l.Bookmarks=b
+			if a.store.writeLibrary(uid,l) != nil {
 				fail(w, 500, "storage write failed")
 				return
 			}
