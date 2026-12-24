@@ -73,7 +73,7 @@ func validateDesktop(p desktopPrefs) error {
  if p.Schema!=1 || !colorRE.MatchString(p.Color) || p.Blur<0||p.Blur>24||p.Shade<0||p.Shade>80||p.Opacity<0||p.Opacity>100||p.Radius<0||p.Radius>32||p.IconSize<36||p.IconSize>72||p.Gap<8||p.Gap>24{return bad}
  switch p.Background {case "mist","night","sand","forest","color","image":default:return bad}
  if !validDesktopImage(p.Wallpaper,2<<20) || (p.Background=="image"&&p.Wallpaper==""){return bad}
- if len(p.Tiles)>403||len(p.Order)>200||len(p.Icons)>200{return bad}
+ if p.Tiles==nil||p.Order==nil||p.Icons==nil||len(p.Tiles)>403||len(p.Order)>200||len(p.Icons)>200{return bad}
  ids:=map[string]bool{}; refs:=map[string]bool{}; cells:=map[int]bool{}
  for _,t:=range p.Tiles{
   if !tileRE.MatchString(t.ID)||ids[t.ID]||t.X<0||t.Y<0||t.Y>660||t.W<1||t.W>6||t.H<1||t.H>3||t.X+t.W>6{return bad}
