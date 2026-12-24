@@ -149,3 +149,160 @@ html[data-theme=dark]{color-scheme:dark}
 .desktop-content{padding-top:max(72px,7vh)}
 #notice{max-width:min(calc(100vw - 128px),680px)}
 @media(max-width:570px){.quick-actions{top:12px;right:12px;gap:6px}.quick-actions .quick-open{width:38px;height:38px}.desktop-content{padding-top:64px}#notice{top:60px;max-width:90vw}}
+
+/* Shared controls */
+.action-icon {
+  display:inline-block;
+  width:19px;
+  height:19px;
+  vertical-align:middle;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.85;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  pointer-events:none;
+}
+.command-actions .action-icon, .desktop-editbar .action-icon,
+.desk-empty .action-icon, #fast-add .action-icon {margin-right:7px}
+.desk-more .action-icon, .command-more .action-icon, .tile-handle .action-icon {stroke-width:3}
+.desk-more {width:26px;height:26px;border-radius:9px;backdrop-filter:blur(12px)}
+.desk-action {min-height:32px;min-width:32px}
+.quick-actions {
+  padding:5px;
+  gap:3px;
+  border:1px solid #ffffff35;
+  border-radius:19px;
+  background:#142439de;
+  color:white;
+  backdrop-filter:blur(20px);
+  box-shadow:0 8px 26px #09192c26;
+}
+.quick-actions button, .quick-actions .quick-open {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:38px;
+  height:38px;
+  padding:0;
+  border:0;
+  border-radius:13px;
+  color:inherit;
+  background:transparent;
+  box-shadow:none;
+  backdrop-filter:none;
+}
+.quick-actions button:hover, .quick-actions .quick-open:hover {background:#ffffff20;transform:none}
+#fast-add {width:auto;padding:0 12px;background:#d6f4ed;color:#123d39;font-weight:600;font-size:13px}
+#fast-add:hover {background:#bceadd}
+#dashboard .desktop-content {padding-top:max(86px,8vh)}
+dialog {
+  max-height:90dvh;
+  overflow:auto;
+  border-radius:22px;
+  box-shadow:0 24px 80px #08142838;
+  scrollbar-width:thin;
+}
+dialog::backdrop {background:#08162866;backdrop-filter:blur(6px)}
+dialog h2 {font-size:19px;line-height:1.4;margin:0 0 16px}
+dialog .actions {border-top:1px solid var(--line);padding-top:16px;gap:8px;flex-wrap:wrap}
+dialog button {min-height:36px;border-radius:11px}
+dialog input:not([type=checkbox],[type=range]), .desk-dialog select {
+  background-color:var(--bg);
+  color:var(--ink);
+  border:1px solid var(--line);
+  border-radius:11px;
+  min-height:41px;
+  min-width:0;
+}
+.desk-dialog select {
+  appearance:none;
+  padding-right:34px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:right 19px center,right 14px center;
+  background-size:5px 5px;
+  background-repeat:no-repeat;
+}
+dialog input[type=file] {padding:5px;font-size:12px}
+dialog input::file-selector-button {
+  background:var(--hover);
+  color:var(--accent);
+  border:0;
+  border-radius:7px;
+  padding:7px 12px;
+  margin-right:10px;
+  cursor:pointer;
+}
+.desk-switches {display:grid;gap:0}
+.desk-switches label {
+  flex-direction:row-reverse;
+  justify-content:space-between;
+  padding:9px 0;
+  font-size:13px;
+  cursor:pointer;
+  border-bottom:1px solid var(--line);
+}
+.desk-switches input[type=checkbox] {
+  appearance:none;
+  flex:none;
+  width:38px;
+  height:22px;
+  background:var(--muted);
+  padding:3px;
+  border:0;
+  border-radius:20px;
+  cursor:pointer;
+}
+.desk-switches input::before {
+  content:"";
+  display:block;
+  width:16px;
+  height:16px;
+  border-radius:50%;
+  background:white;
+  box-shadow:0 1px 4px #0002;
+}
+.desk-switches input:checked {background:var(--accent)}
+.desk-switches input:checked::before {transform:translateX(16px)}
+.desk-range {display:grid;grid-template-columns:1fr auto;align-items:center}
+.desk-range output {grid-area:1/2;font-variant-numeric:tabular-nums;color:var(--accent)}
+.desk-range input[type=range] {
+  grid-column:1/-1;
+  appearance:none;
+  margin:8px 0;
+  height:18px;
+  border:0;
+  background:linear-gradient(var(--line),var(--line)) center/100% 5px no-repeat;
+  cursor:pointer;
+}
+.desk-range input::-webkit-slider-thumb {
+  appearance:none;
+  width:16px;
+  height:16px;
+  background:var(--accent);
+  border:2px solid var(--panel);
+  border-radius:50%;
+  box-shadow:0 1px 5px #0003;
+}
+#bookmark-option-delete {color:#cb424b;margin-left:auto}
+#feedback .danger {background:#bf3444;color:white;border-color:transparent}
+#feedback-text {overflow-wrap:anywhere}
+button:focus-visible, input:focus-visible, select:focus-visible {outline:3px solid var(--accent);outline-offset:2px}
+@media (max-width:540px) {
+  .quick-actions {top:10px;right:10px}
+  #fast-add {width:38px;font-size:0;padding:0}
+  #fast-add .action-icon {margin:0}
+  dialog {padding:17px}
+  .desktop-editbar {max-width:96vw;flex-wrap:wrap;justify-content:center}
+  .desktop-editbar button {font-size:12px;padding:7px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html:not(.no-motion) dialog[open] {animation:surface-in 180ms cubic-bezier(.2,.8,.2,1)}
+  html:not(.no-motion) button {transition:background-color 150ms,color 150ms,opacity 150ms,transform 160ms,scale 120ms}
+  html:not(.no-motion) button:active:not(:disabled,[draggable=true]) {scale:.97}
+  html:not(.no-motion) .desk-switches input::before {transition:transform 160ms ease-out}
+}
+@keyframes surface-in {
+  from {opacity:0;transform:translateY(7px) scale(.985)}
+  to {opacity:1;transform:translateY(0) scale(1)}
+}

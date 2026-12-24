@@ -107,7 +107,7 @@ async function moveBookmark(id,before,group){
  if(!desktopEditing||desktopSaving||id===before)return;
  const b=items.find(x=>x.id===id);if(!b)return;
  if(group!==categoryOf(b)){
-  if(!confirm('移动到「'+group+'」分类？分类更改将立即保存，不受桌面取消编辑影响。'))return;
+  if(!await askUser('移动到「'+group+'」分类？分类更改将立即保存，不受桌面取消编辑影响。'))return;
   try{await api('bookmarks/'+id,'PUT',{name:b.name,url:b.url,category:group==='未分类'?'':group});await load();}
   catch(e){note('移动分类失败：'+e.message);return;}
  }
@@ -253,7 +253,7 @@ function openSettings(){
  $('pref-file-info').textContent=settingWallpaper.startsWith('data:')?'已保存本地图片':'支持 PNG/JPEG，最大 2 MB';
  $('settings-dialog').showModal();
 }
-$('pref-file').onchange=async()=>{try{settingWallpaper=await readLocalImage($('pref-file').files[0],2<<20);$('pref-wallpaper').value='';$('pref-background').value='image';$('pref-file-info').textContent='已选择本地壁纸';}catch(e){alert(e.message);}};
+$('pref-file').onchange=async()=>{try{settingWallpaper=await readLocalImage($('pref-file').files[0],2<<20);$('pref-wallpaper').value='';$('pref-background').value='image';$('pref-file-info').textContent='已选择本地壁纸';}catch(e){showError(e.message);}};
 $('settings-form').onsubmit=e=>{
  e.preventDefault();try{
  const next=cloneDesktop(desktop);
@@ -262,7 +262,7 @@ $('settings-form').onsubmit=e=>{
  const remote=$('pref-wallpaper').value.trim();next.wallpaper=remote?imageURL(remote):settingWallpaper.startsWith('data:')?settingWallpaper:'';
  if(next.background==='image'&&!next.wallpaper)throw Error('请选择壁纸或输入 HTTPS 图片网址');
  desktop=next;dockMode=$('pref-dock').value;motionEnabled=$('pref-motion').checked;centeredDesktop=$('pref-centered').checked;applyLocalAppearance();$('settings-dialog').close();renderDesktop();
- }catch(err){alert(err.message);}
+ }catch(err){showError(err.message);}
 };
 $('settings-close').onclick=()=>$('settings-dialog').close();
 $('settings-reset').onclick=()=>{const d=desktopDefaults();for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=d[k];else input.value=d[k];}$('pref-dock').value='auto';$('pref-motion').checked=true;$('pref-centered').checked=false;syncSettingRanges();settingWallpaper='';$('pref-wallpaper').value='';$('pref-file').value='';$('pref-file-info').textContent='已恢复默认外观';};
@@ -272,16 +272,16 @@ function openBookmarkOptions(b){
  $('bookmark-option-title').textContent=b.name;$('bookmark-option-status').textContent=status(b);
  $('bookmark-icon-url').value=iconImage.startsWith('data:')?'':iconImage;$('bookmark-icon-file').value='';$('bookmark-open-mode').value=p.open||'iframe';$('bookmark-option-dialog').showModal();
 }
-$('bookmark-icon-file').onchange=async()=>{try{iconImage=await readLocalImage($('bookmark-icon-file').files[0],128<<10);$('bookmark-icon-url').value='';}catch(e){alert(e.message);}};
+$('bookmark-icon-file').onchange=async()=>{try{iconImage=await readLocalImage($('bookmark-icon-file').files[0],128<<10);$('bookmark-icon-url').value='';}catch(e){showError(e.message);}};
 $('bookmark-icon-clear').onclick=()=>{iconImage='';$('bookmark-icon-url').value='';$('bookmark-icon-file').value='';};
 $('bookmark-option-form').onsubmit=async e=>{
  e.preventDefault();if(!iconEditing||!desktopReady||!bookmarksLoaded)return;
- if(desktopReadOnly){alert('桌面配置未成功读取，请刷新页面后再保存');return;}
+ if(desktopReadOnly){showError('桌面配置未成功读取，请刷新页面后再保存');return;}
  try{const raw=$('bookmark-icon-url').value.trim(),p={image:raw?imageURL(raw):iconImage.startsWith('data:')?iconImage:'',open:$('bookmark-open-mode').value};
  if(desktopEditing){desktop.icons[iconEditing.id]=p;}
  else{const next=cloneDesktop(desktop);next.icons[iconEditing.id]=p;desktop=await api('desktop','PUT',next);}
  $('bookmark-option-dialog').close();render();
- }catch(err){alert('保存图标失败：'+err.message);}
+ }catch(err){showError('保存图标失败：'+err.message);}
 };
 $('bookmark-option-close').onclick=()=>$('bookmark-option-dialog').close();
 $('bookmark-option-edit').onclick=()=>{$('bookmark-option-dialog').close();if(iconEditing)edit(iconEditing);};
