@@ -45,6 +45,7 @@ jobs:
           node --check web/app.js
           node --check web/desktop.js
           node scripts/test-launch.cjs
+          node scripts/test-capacity.cjs
           bash -n scripts/build.sh
           bash scripts/test-runtime.sh
           for script in package/cmd/*; do bash -n "$script"; done
