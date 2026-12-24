@@ -4,6 +4,12 @@ cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
 pid=""
 cleanup(){
+ local rc=$?
+ if ((rc != 0)); then
+  echo "=== supervisor log ===" >&2; cat "$tmp/supervisor.log" >&2 || true
+  echo "=== runtime state ===" >&2; ls -la "$tmp/runtime" >&2 || true
+  for file in "$tmp/runtime/"*.json; do if [[ -f "$file" ]]; then echo "$file" >&2; cat "$file" >&2; fi; done
+ fi
  if [[ -n "$pid" ]]; then kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true; fi
  rm -rf "$tmp"
 }
@@ -11,6 +17,7 @@ trap cleanup EXIT
 go build -o "$tmp/base" .
 go build -ldflags="-X main.runtimeVersionOverride=99.0.0" -o "$tmp/candidate" .
 base_version="$("$tmp/base" -version)"
+test "$("$tmp/candidate" -version)" = 99.0.0
 sock="$tmp/app.sock"
 mkdir -p "$tmp/data"
 printf '[]\n' > "$tmp/data/1000.json"
@@ -62,8 +69,10 @@ PY
 }
 start
 wait_for "$base_version" - -
+echo "base runtime healthy"
 stage "$tmp/candidate" 99.0.0
 wait_for 99.0.0 success 99.0.0
+echo "candidate runtime healthy and committed"
 # The candidate is a real ELF executable that exits immediately: rollback must work.
 stage /bin/false 99.0.1
 wait_for 99.0.0 failed 99.0.1
