@@ -46,12 +46,13 @@ type desktopPrefs struct {
  Labels bool `json:"labels"`
  Dots bool `json:"dots"`
  Favicons bool `json:"favicons"`
+ FaviconMode string `json:"faviconMode,omitempty"`
  Tiles []desktopTile `json:"tiles"`
  Order []string `json:"order"`
  Icons map[string]iconPref `json:"icons"`
 }
 func defaultDesktop() desktopPrefs {
- return desktopPrefs{Schema:1,Background:"mist",Color:"#243c4d",Blur:0,Shade:20,Opacity:74,Radius:22,IconSize:52,Gap:16,Labels:true,Dots:true,Tiles:[]desktopTile{},Order:[]string{},Icons:map[string]iconPref{}}
+ return desktopPrefs{Schema:1,Background:"mist",Color:"#243c4d",Blur:0,Shade:20,Opacity:74,Radius:22,IconSize:52,Gap:16,Labels:true,Dots:true,Favicons:true,FaviconMode:"auto",Tiles:[]desktopTile{},Order:[]string{},Icons:map[string]iconPref{}}
 }
 var colorRE=regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 var tileRE=regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
@@ -73,6 +74,7 @@ func validateDesktop(p desktopPrefs) error {
  if p.Schema!=1 || !colorRE.MatchString(p.Color) || p.Blur<0||p.Blur>24||p.Shade<0||p.Shade>80||p.Opacity<0||p.Opacity>100||p.Radius<0||p.Radius>32||p.IconSize<36||p.IconSize>72||p.Gap<8||p.Gap>24{return bad}
  switch p.Background {case "mist","night","sand","forest","color","image":default:return bad}
  if !validDesktopImage(p.Wallpaper,2<<20) || (p.Background=="image"&&p.Wallpaper==""){return bad}
+ if p.FaviconMode!=""&&p.FaviconMode!="auto"&&p.FaviconMode!="off"{return bad}
  if p.Tiles==nil||p.Order==nil||p.Icons==nil||len(p.Tiles)>403||len(p.Order)>200||len(p.Icons)>200{return bad}
  ids:=map[string]bool{}; refs:=map[string]bool{}; cells:=map[int]bool{}
  for _,t:=range p.Tiles{
@@ -103,8 +105,10 @@ func (a *App) desktopAPI(w http.ResponseWriter,r *http.Request,uid string){
   f,e:=os.Open(path)
   if os.IsNotExist(e){reply(w,200,p);return}
   if e!=nil{fail(w,500,"desktop read failed");return};defer f.Close()
+  p.FaviconMode="" // Legacy files did not distinguish the previous default from a choice.
   b,e:=io.ReadAll(io.LimitReader(f,layoutMaxBytes+1))
   if e!=nil||len(b)>layoutMaxBytes||json.Unmarshal(b,&p)!=nil||validateDesktop(p)!=nil{fail(w,500,"desktop configuration invalid");return}
+  if p.FaviconMode==""{p.FaviconMode="auto";p.Favicons=true}else{p.Favicons=p.FaviconMode=="auto"}
   reply(w,200,p)
  case "PUT":
   r.Body=http.MaxBytesReader(w,r.Body,layoutMaxBytes)
