@@ -70,36 +70,65 @@ $('all').onclick=async()=>{if(busy)return;busy=true;$('all').disabled=true;let b
 $('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);alert(e.message)}};
 $('navigate').onsubmit=e=>{e.preventDefault();open($('address').value)};$('home').onclick=home;$('reload').onclick=()=>{if(current)open(current)};$('external').onclick=()=>{try{window.open(urlOf($('address').value),'_blank','noopener,noreferrer')}catch(e){note(e.message)}};$('save').onclick=()=>{try{let u=urlOf($('address').value);edit();$('url').value=u;$('name').value=new URL(u).hostname}catch(e){note(e.message)}};$('add').onclick=()=>edit();$('cancel').onclick=()=>$('editor').close();$('search').oninput=render;$('theme').onclick=()=>{let dark=document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'light':'dark';try{localStorage.setItem('webdock-theme',document.documentElement.dataset.theme)}catch{}};try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}const initialBookmarks=load().catch(e=>note('无法读取书签：'+e.message));
 
-let updateTimer=null, updateBusy=false;
+let updateTimer=null,updateBusy=false,updateTarget='',updateDeadline=0,pageRuntimeVersion='';
+function pollUpdate(delay=900){
+ if(updateTimer!==null)clearTimeout(updateTimer);
+ updateTimer=setTimeout(()=>requestUpdate('update','GET'),delay);
+}
 function showUpdate(s){
-  $('update-version').textContent='v'+s.current;
-  $('update-current').textContent='当前版本 v'+s.current+(s.latest?' / 最新 v'+s.latest:'');
-  $('update-arch').textContent=s.arch.toUpperCase();
-  $('update-dot').hidden=!['available','verifying','verified','verify_error'].includes(s.state);
-  $('update-message').textContent=s.message|| (s.state==='checking'?'正在检查 GitHub Release…':'尚未检查更新');
-  $('update-notes').textContent=s.notes||'';
-  $('update-notes').hidden=!s.notes;
-  $('update-hint').hidden=!['available','verifying','verified','verify_error'].includes(s.state);
-  $('update-check').disabled=['checking','verifying'].includes(s.state);
-  $('update-verify').hidden=!(s.canVerify&&['available','verify_error'].includes(s.state));
-  $('update-progress').hidden=s.state!=='verifying';
-  $('update-bar').value=s.total?Math.min(100,Math.floor(s.bytes/s.total*100)):0;
-  $('update-bytes').textContent=(s.bytes/1048576).toFixed(2)+' / '+(s.total/1048576).toFixed(2)+' MB';
-  if(updateTimer!==null){clearTimeout(updateTimer);updateTimer=null;}
-  if(['checking','verifying'].includes(s.state))updateTimer=setTimeout(()=>requestUpdate('update','GET'),800);
+ if(!pageRuntimeVersion)pageRuntimeVersion=s.current;
+ $('update-version').textContent='v'+s.current;
+ $('update-current').textContent='当前运行版本 v'+s.current+(s.latest?' / 最新 v'+s.latest:'');
+ $('update-arch').textContent=s.arch.toUpperCase();
+ const applying=s.state==='applying'||s.installState==='applying';
+ const downloading=s.state==='downloading';
+ const active=applying||downloading;
+ if(active&&!updateTarget){updateTarget=s.installTarget||s.latest;updateDeadline=Date.now()+180000;}
+ const finished=Boolean(updateTarget)&&s.installTarget===updateTarget&&['success','failed'].includes(s.installState)&&!active;
+ const failedDownload=Boolean(updateTarget)&&s.state==='install_error';
+ if(finished||failedDownload){updateTarget='';updateDeadline=0;}
+ $('update-dot').hidden=!['available','downloading','applying','install_error'].includes(s.state)&&!applying;
+ $('update-message').textContent=(applying||finished||(!active&&s.installState==='failed'&&s.installTarget===s.latest&&s.state!=='install_error'))?s.installMessage||s.message:s.message||(s.state==='checking'?'正在检查 GitHub Release…':'尚未检查更新');
+ $('update-notes').textContent=s.notes||'';
+ $('update-notes').hidden=!s.notes;
+ $('update-hint').hidden=!['available','downloading','applying','install_error'].includes(s.state)&&!applying;
+ $('update-check').disabled=s.state==='checking'||active||Boolean(updateTarget);
+ $('update-verify').hidden=!(s.canInstall&&['available','install_error'].includes(s.state)&&!active&&!updateTarget);
+ $('update-progress').hidden=!active;
+ $('update-bar').value=applying?100:s.total?Math.min(100,Math.floor(s.bytes/s.total*100)):0;
+ $('update-bytes').textContent=applying?'正在重启并进行健康检查…':(s.bytes/1048576).toFixed(2)+' / '+(s.total/1048576).toFixed(2)+' MB';
+ if(updateTimer!==null){clearTimeout(updateTimer);updateTimer=null;}
+ if(s.installState==='success'&&s.current===s.installTarget&&s.current!==pageRuntimeVersion&&!active){
+  $('update-message').textContent='更新成功，正在刷新页面…';
+  setTimeout(()=>location.reload(),700);return;
+ }
+ if((active||updateTarget)&&Date.now()>=updateDeadline&&updateDeadline>0){
+  updateTarget='';updateDeadline=0;$('update-message').textContent='等待更新结果超时，请稍后重新检查。';$('update-check').disabled=false;return;
+ }
+ if(s.state==='checking'||active||updateTarget)pollUpdate();
 }
 async function requestUpdate(path,method='POST'){
-  if(updateBusy)return;
-  updateBusy=true;
-  try{showUpdate(await api(path,method));}
-  catch(e){$('update-message').textContent='更新请求失败：'+e.message;$('update-check').disabled=false;$('update-progress').hidden=true;}
-  finally{updateBusy=false;}
+ if(updateBusy)return;
+ updateBusy=true;
+ try{showUpdate(await api(path,method));}
+ catch(e){
+  if(updateTarget&&Date.now()<updateDeadline){$('update-message').textContent='正在等待新版服务重新连接…';pollUpdate(1200);}
+  else{updateTarget='';updateDeadline=0;$('update-message').textContent='更新请求失败：'+e.message;$('update-check').disabled=false;$('update-progress').hidden=true;}
+ }
+ finally{updateBusy=false;}
 }
 $('update-open').onclick=()=>{$('update-dialog').showModal();requestUpdate('update','GET');};
 $('update-close').onclick=()=>$('update-dialog').close();
 $('update-check').onclick=()=>requestUpdate('update/check');
-$('update-verify').onclick=()=>{if(confirm('从 GitHub 下载并校验此版本安装包？当前不会安装，校验完成后会清理临时文件。'))requestUpdate('update/verify');};
-// One check when the page opens; status polling only while a task is active.
+$('update-verify').onclick=()=>{
+ if(typeof desktopEditing!=='undefined'&&desktopEditing){alert('请先保存或取消桌面布局编辑，再更新软件。');return;}
+ if(!confirm('下载并安装新版本？应用将短暂重启，启动失败会自动回滚。'))return;
+ updateTarget=$('update-current').textContent.split(' / 最新 v')[1]||'pending';
+ updateDeadline=Date.now()+180000;
+ $('update-verify').hidden=true;$('update-check').disabled=true;
+ requestUpdate('update/install');
+};
+// Startup check only; polling observes an active task, not new releases.
 requestUpdate('update/check');
 
 // Keep the page and its iframe mounted; only the sidebar visibility changes.
