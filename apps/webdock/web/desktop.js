@@ -1,6 +1,6 @@
 'use strict';
 // Desktop configuration is separate from bookmark data. No external grid library.
-const desktopDefaults=()=>({schema:1,background:'mist',wallpaper:'',color:'#243c4d',blur:0,shade:20,opacity:74,radius:22,iconSize:52,gap:16,labels:true,dots:true,favicons:false,tiles:[],order:[],icons:{}});
+const desktopDefaults=()=>({schema:1,background:'mist',wallpaper:'',color:'#243c4d',blur:0,shade:20,opacity:74,radius:22,iconSize:52,gap:16,labels:true,dots:true,favicons:true,faviconMode:'auto',tiles:[],order:[],icons:{}});
 let desktop=desktopDefaults(),savedDesktop=null,savedLocalAppearance=null,desktopEditing=false,desktopReady=false,desktopSaving=false,desktopReadOnly=false,desktopDrag=null,iconEditing=null;
 const cloneDesktop=x=>JSON.parse(JSON.stringify(x));
 const grid=$('desktop-grid'), dashboard=$('dashboard');
@@ -37,10 +37,11 @@ function reconcileDesktop(){
  const ids=new Set(items.map(b=>b.id)),groups=new Set(items.map(categoryOf));
  desktop.order=desktop.order.filter(id=>ids.has(id));
  for(const b of items)if(!desktop.order.includes(b.id))desktop.order.push(b.id);
- desktop.tiles=desktop.tiles.filter(t=>t.kind==='bookmark'?ids.has(t.ref):t.kind==='group'?groups.has(t.ref):true);
+ desktop.tiles=desktop.tiles.filter(t=>t.kind==='status'?false:t.kind==='bookmark'?ids.has(t.ref):t.kind==='group'?groups.has(t.ref):true);
+ if(!desktop.faviconMode){desktop.faviconMode='auto';desktop.favicons=true;}
  for(const id of Object.keys(desktop.icons))if(!ids.has(id))delete desktop.icons[id];
  const fresh=desktop.tiles.length===0;
- for(const kind of ['clock','search','status'])if(!desktop.tiles.some(t=>t.kind===kind)){
+ for(const kind of ['clock','search'])if(!desktop.tiles.some(t=>t.kind===kind)){
   const t=addTile(kind,'',kind==='clock'?6:kind==='search'?4:2,1);
   if(fresh&&kind==='search')placeTile(t,1,1);
  }
@@ -69,7 +70,7 @@ function bookmarkIcon(b){
  if(!src&&desktop.favicons){try{src=new URL('/favicon.ico',b.url).href;}catch{}}
  if(src){
   const img=document.createElement('img');img.alt='';img.referrerPolicy='no-referrer';img.loading='lazy';
-  img.onload=()=>{initials.hidden=true;};img.onerror=()=>{img.remove();initials.hidden=false;};
+  img.onload=()=>{initials.hidden=true;badge.classList.add('has-site-icon');};img.onerror=()=>{img.remove();initials.hidden=false;badge.classList.remove('has-site-icon');};
   img.draggable=false;img.src=src;badge.append(img);
  }
  const r=results.get(b.id);
@@ -115,7 +116,7 @@ async function moveBookmark(id,before,group){
  desktop.order.splice(at<0?desktop.order.length:at,0,id);render();
 }
 function tileTitle(t){
- return t.kind==='clock'?'时间与日期':t.kind==='status'?'服务状态':t.kind==='search'?'快速搜索':t.kind==='group'?t.ref:(items.find(b=>b.id===t.ref)?.name||'书签');
+ return t.kind==='clock'?'时间与日期':t.kind==='search'?'快速搜索':t.kind==='group'?t.ref:(items.find(b=>b.id===t.ref)?.name||'书签');
 }
 function editTileControls(t,head){
  if(!desktopEditing)return;
@@ -142,11 +143,6 @@ function renderTile(t,rows){
  }
  if(t.kind==='clock'){
   node.append(el('div','','desk-clock'),el('div','','desk-date'));
- }else if(t.kind==='status'){
-  const n=items.filter(b=>results.get(b.id)?.state==='reachable').length;
-  const bad=items.filter(b=>{const r=results.get(b.id);return r&&r.state!=='checking'&&(r.state!=='reachable'||r.frame==='restricted');}).length;
-  const statusBody=el('div','','desk-status');statusBody.append(el('strong',n+' / '+items.length),el('small',bad+' 个异常 / 受限'));
-  statusBody.append(button('◉ 检测全部','一键检测全部书签',()=>$('all').click(),'desk-action'));node.append(statusBody);
  }else if(t.kind==='search'){
   const form=el('form','','desk-search'),input=document.createElement('input');input.placeholder='搜索书签或输入网址';input.value=$('search').value;input.setAttribute('aria-label','桌面搜索');
   input.oninput=()=>{$('search').value=input.value;renderSidebarOnly();};
@@ -176,7 +172,7 @@ function renderDesktop(){
  reconcileDesktop();themeDesktop();
  dashboard.classList.toggle('desk-editing',desktopEditing);
  $('desktop-editbar').hidden=!desktopEditing||dashboard.hidden;
- $('quick-open').hidden=desktopEditing||dashboard.hidden;
+ $('quick-actions').hidden=desktopEditing||dashboard.hidden;
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
  $('desktop-settings').disabled=desktopSaving||desktopReadOnly;$('desktop-edit').disabled=desktopReadOnly;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
  const q=$('search').value.trim().toLowerCase(),rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
@@ -262,6 +258,7 @@ $('settings-form').onsubmit=e=>{
  e.preventDefault();try{
  const next=cloneDesktop(desktop);
  for(const k of settingKeys){const input=$('pref-'+k);next[k]=input.type==='checkbox'?input.checked:input.type==='range'?Number(input.value):input.value;}
+ next.faviconMode=next.favicons?'auto':'off';
  const remote=$('pref-wallpaper').value.trim();next.wallpaper=remote?imageURL(remote):settingWallpaper.startsWith('data:')?settingWallpaper:'';
  if(next.background==='image'&&!next.wallpaper)throw Error('请选择壁纸或输入 HTTPS 图片网址');
  desktop=next;dockMode=$('pref-dock').value;motionEnabled=$('pref-motion').checked;centeredDesktop=$('pref-centered').checked;applyLocalAppearance();$('settings-dialog').close();renderDesktop();
