@@ -1,6 +1,6 @@
-# WebDock 网页工作台 · 0.1.0
+# WebDock 网页工作台 · 0.1.1
 
-fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、主题和 HEAD 检测。浏览器直接加载 iframe，不做反向代理。
+fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、主题和 HEAD 检测。从 fnOS 桌面或应用中心点击 WebDock，在独立浏览器标签页打开（入口 type: url），仍通过 NAS 统一网关访问。应用内部通过 iframe 加载目标网页，不做反向代理。
 
 ## 构建
 
