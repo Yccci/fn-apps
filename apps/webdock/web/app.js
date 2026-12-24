@@ -34,7 +34,7 @@ function hideDock(){
 }
 function syncViewer(){
  const viewing=Boolean(current);
- $('dashboard').hidden=viewing;$('viewer').hidden=!viewing;$('viewer-controls').hidden=!viewing;$('quick-open').hidden=viewing;
+ $('dashboard').hidden=viewing;$('viewer').hidden=!viewing;$('viewer-controls').hidden=!viewing;$('quick-actions').hidden=viewing;
  $('back').disabled=navIndex<=0;
  if(viewing)showDock();else{clearTimeout(dockTimer);$('viewer-dock').hidden=true;$('dock-handle').setAttribute('aria-expanded','false');}
 }
@@ -92,8 +92,11 @@ $('address').oninput=renderCommand;$('home').onclick=home;$('back').onclick=prev
 $('external').onclick=()=>{if(current)window.open(current,'_blank','noopener,noreferrer');};
 $('save').onclick=()=>{if(current){const u=current;edit();$('url').value=u;$('name').value=new URL(u).hostname;}};
 $('cancel').onclick=()=>$('editor').close();
-$('theme').onclick=()=>{let dark=document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'light':'dark';try{localStorage.setItem('webdock-theme',document.documentElement.dataset.theme)}catch{}};
+function darkTheme(){return document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);}
+function syncThemeButton(){const dark=darkTheme();$('theme').dataset.dark=String(dark);const label=dark?'切换浅色主题':'切换深色主题';$('theme').title=label;$('theme').setAttribute('aria-label',label);}
+$('theme').onclick=()=>{document.documentElement.dataset.theme=darkTheme()?'light':'dark';try{localStorage.setItem('webdock-theme',document.documentElement.dataset.theme)}catch{}syncThemeButton();};
 try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}
+syncThemeButton();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeButton);
 $('quick-open').onclick=showCommand;$('viewer-command').onclick=showCommand;$('command-close').onclick=closeCommand;
 $('clear-search').onclick=()=>{$('search').value='';closeCommand();render();};
 $('dock-handle').onclick=()=>{if($('viewer-dock').hidden)showDock();else if(dockMode!=='always'){$('viewer-dock').hidden=true;$('dock-handle').setAttribute('aria-expanded','false');}};
