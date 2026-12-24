@@ -468,3 +468,5 @@ button:focus-visible, input:focus-visible, select:focus-visible {outline:3px sol
 .folder-manage-actions{display:flex;gap:8px}
 #folder-delete{color:var(--bad)}
 @media(max-width:860px){.folder-heading{padding:0}.folder-row{flex:none;max-width:260px}#folder-list .folder-tab{width:auto}#folder-list .folder-more{width:30px}#folder-list .folder-row{background:var(--panel)}}
+
+#folder-list .folder-custom-icon{width:19px;height:19px;object-fit:contain;flex:none;border-radius:4px}
