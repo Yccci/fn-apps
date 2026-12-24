@@ -43,7 +43,7 @@ func TestUpdateURL(t *testing.T){
 }
 func TestUpdatePermission(t *testing.T){
 	a:=&App{updates:newUpdater()}
-	r:=httptest.NewRequest("POST",prefix+"/api/update/verify",nil)
+	r:=httptest.NewRequest("POST",prefix+"/api/update/install",nil)
 	r.Header.Set("X-Trim-Userid","1000")
 	r.Header.Set("X-WebDock-Request","1")
 	w:=httptest.NewRecorder()
@@ -53,4 +53,10 @@ func TestUpdatePermission(t *testing.T){
 	w=httptest.NewRecorder()
 	a.ServeHTTP(w,r)
 	if w.Code!=401{t.Fatal(w.Code)}
+}
+
+func TestRuntimeDigest(t *testing.T){
+ if !validGitHubDigest("sha256:"+strings.Repeat("a",64)){t.Fatal("valid digest rejected")}
+ for _,s:=range []string{"","sha256:bad","sha256:"+strings.Repeat("A",64),"md5:"+strings.Repeat("a",64)}{if validGitHubDigest(s){t.Fatal("accepted",s)}}
+ if _,e:=runtimePath(t.TempDir(),runtimeCandidate{Version:"../bad",Hash:strings.Repeat("a",64),Size:1});e==nil{t.Fatal("unsafe version")}
 }
