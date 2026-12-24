@@ -11,7 +11,6 @@ function status(b){let r=results.get(b.id);if(!r)return '尚未检测';if(r.stat
 function render(){
  refreshHealth();
  if(typeof renderDesktop==='function')renderDesktop();
- if($('command-dialog').open)renderCommand();
 }
 let bookmarksLoaded=false;
 async function load(){items=await api('bookmarks');bookmarksLoaded=true;render()}
@@ -27,15 +26,9 @@ function open(raw){
   // Keep the click/submit handler synchronous to retain browser user activation.
   // Never pass opener access or a referrer to the target site.
   window.open(url,'_blank','noopener,noreferrer');
-  closeCommand();
  }catch(e){note(e.message);}
 }
 // END SITE LAUNCH
-function closeCommand(){if($('command-dialog').open)$('command-dialog').close();}
-function showCommand(){
- if($('command-dialog').open)return;
- $('address').value='';renderCommand();$('command-dialog').showModal();$('address').focus();
-}
 const pageStates=new Map();
 function pageRows(key,rows,size=PAGE_SIZE){
  const pages=Math.max(1,Math.ceil(rows.length/size)),page=Math.min(pages-1,Math.max(0,pageStates.get(key)||0));
@@ -50,60 +43,36 @@ function appendPager(target,key,total,view,refresh){
  bar.append(prev,el('span',(view.page+1)+' / '+view.pages+' 页 · '+total+' 条'),next);
  target.append(bar);
 }
-let commandQuery='';
-let commandSearchTimer=null;
-function renderCommand(){
- clearTimeout(commandSearchTimer);
- const q=$('address').value.trim().toLowerCase(),target=$('command-results');
- if(q!==commandQuery){commandQuery=q;pageStates.set('command',0);}
- target.replaceChildren();
- let rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
- if(typeof orderedBookmarks==='function')rows=orderedBookmarks(rows);
- const view=pageRows('command',rows);
- for(const b of view.rows){
-  const row=el('div','','command-row'),launch=button('',b.name,()=>{closeCommand();activateBookmark(b);},'command-bookmark');
-  launch.append(el('span',b.name,'command-name'),el('small',(b.category?b.category+' · ':'')+b.url,'command-url'));
-  const more=button('⋯','书签选项：'+b.name,()=>{closeCommand();bookmarkActions(b,$('quick-open'));},'command-more');
-  row.append(launch,more);target.append(row);
- }
- appendPager(target,'command',rows.length,view,()=>{renderCommand();target.scrollTop=0;});
- if(!rows.length)target.append(el('p',q?'没有匹配书签，可输入网址直接打开。':'还没有书签，点击添加书签。','command-empty'));
-}
-function runCommand(raw=$('address').value.trim()){
- if(!raw)return;
- const q=raw.toLowerCase(),rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
+// BEGIN LIBRARY SEARCH
+function submitLibrarySearch(raw){
+ const text=raw.trim();if(!text)return;
+ const q=text.toLowerCase(),rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
  const exact=rows.find(b=>b.name.toLowerCase()===q||b.url.toLowerCase()===q);
- if(exact){closeCommand();activateBookmark(exact);return;}
- if(/^https?:\/\//i.test(raw)||(!/\s/.test(raw)&&(/[.:]/.test(raw)||raw==='localhost'))){open(raw);return;}
- if(rows.length===1){closeCommand();activateBookmark(rows[0]);return;}
- if (!$('command-dialog').open) showCommand();
- $('address').value=raw;
- renderCommand();
+ if(exact){activateBookmark(exact);return;}
+ if(/^https?:\/\//i.test(text)||(!/\s/.test(text)&&(/[.:]/.test(text)||text==='localhost'))){open(text);return;}
+ if(rows.length===1){activateBookmark(rows[0]);return;}
+ $('lookup').value=text;
+ pageStates.set('library',0);
+ renderLibrary();
 }
+// END LIBRARY SEARCH
 function edit(b=null){
  $('known-groups').replaceChildren(...Array.from(new Set(items.map(x=>x.category).filter(Boolean)), name=>new Option(name,name)));
 editing=b?.id||'';$('editTitle').textContent=b?'编辑书签':'新建书签';$('name').value=b?.name||'';$('url').value=b?.url||'';$('category').value=b?.category||'';$('editor').showModal();}
 async function remove(b){if(!await askUser('删除书签「'+b.name+'」？'))return;try{await api('bookmarks/'+b.id,'DELETE');results.delete(b.id);await load();note('书签已删除')}catch(e){note(e.message)}}
 function refreshCheck(b){if(typeof refreshBookmarkStatus==='function')refreshBookmarkStatus(b);refreshHealth();}
 async function check(b){if(results.get(b.id)?.state==='checking')return;results.set(b.id,{state:'checking'});refreshCheck(b);try{let r=await api('check','POST',{url:b.url});if(items.find(x=>x.id===b.id)?.url===b.url)results.set(b.id,r);}catch(e){if(items.some(x=>x.id===b.id && x.url===b.url)) results.set(b.id,{state:'failed'});note('检测失败：'+e.message)}refreshCheck(b)}
-$('all').onclick = () => { closeCommand(); startScan(items); };
 $('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);showError(e.message)}};
-$('navigate').onsubmit=e=>{e.preventDefault();runCommand();};
-$('address').oninput=()=>{clearTimeout(commandSearchTimer);commandSearchTimer=setTimeout(renderCommand,150);};
 $('cancel').onclick=()=>$('editor').close();
 function darkTheme(){return document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);}
 function syncThemeButton(){const dark=darkTheme();$('theme').dataset.dark=String(dark);const label=dark?'切换浅色主题':'切换深色主题';$('theme').title=label;$('theme').setAttribute('aria-label',label);}
 $('theme').onclick=()=>{document.documentElement.dataset.theme=darkTheme()?'light':'dark';try{localStorage.setItem('webdock-theme',document.documentElement.dataset.theme)}catch{}syncThemeButton();};
 try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}
 syncThemeButton();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeButton);
-$('quick-open').onclick=showCommand;$('command-close').onclick=closeCommand;
-$('clear-search').onclick=()=>{$('lookup').value='';pageStates.set('library',0);closeCommand();render();};
-$('dashboard').addEventListener('contextmenu',e=>{if(!e.target.closest('button,input,textarea')){e.preventDefault();showCommand();}});
 document.addEventListener('keydown',e=>{
  const typing=e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable=true]');
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]:not(#command-dialog)')){e.preventDefault();showCommand();return;}
  if(typing||document.querySelector('dialog[open]'))return;
- if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const input=$('lookup');if(input)input.focus();else showCommand();}
+ if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const input=$('lookup');input.focus();}
 });
 applyLocalAppearance();
 const initialBookmarks=load().catch(e=>note('无法读取书签：'+e.message));
@@ -126,7 +95,7 @@ function showUpdate(s){
  const failedDownload=Boolean(updateTarget)&&s.state==='install_error';
  if(finished||failedDownload){updateTarget='';updateDeadline=0;}
  $('update-dot').hidden=!['available','downloading','applying','install_error'].includes(s.state)&&!applying;
- $('quick-update-dot').hidden=$('update-dot').hidden;
+ $('settings-update-dot').hidden=$('update-dot').hidden;
  $('update-message').textContent=(applying||finished||(!active&&s.installState==='failed'&&s.installTarget===s.latest&&s.state!=='install_error'))?s.installMessage||s.message:s.message||(s.state==='checking'?'正在检查 GitHub Release…':'尚未检查更新');
  $('update-notes').textContent=s.notes||'';
  $('update-notes').hidden=!s.notes;
@@ -156,7 +125,7 @@ async function requestUpdate(path,method='POST'){
  }
  finally{updateBusy=false;}
 }
-$('update-open').onclick=()=>{closeCommand();$('update-dialog').showModal();requestUpdate('update','GET');};
+$('update-open').onclick=()=>{$('settings-dialog').close('cancel');$('update-dialog').showModal();requestUpdate('update','GET');};
 $('update-close').onclick=()=>$('update-dialog').close();
 $('update-check').onclick=()=>requestUpdate('update/check');
 $('update-verify').onclick=async()=>{
@@ -236,15 +205,9 @@ function paintAction(node, label, key = label) {
   node.replaceChildren(svg, label.startsWith(symbol) ? label.slice(symbol.length).trim() : label);
 }
 
-for (const control of document.querySelectorAll('#command-close, .command-actions button:not(#update-open), #update-open span:first-child')) {
-  paintAction(control, control.textContent);
-}
-paintAction($('fast-add'), '添加书签', '＋');
 paintAction($('fast-check'), '', '◉');
-$('fast-add').onclick = () => $('desktop-new').click();
 $('fast-check').onclick = () => startScan(items);
 paintAction($('fast-settings'), '', '⚙');
-$('fast-settings').onclick = () => $('desktop-settings').click();
 paintAction($('report-close'), '×');
 
 let onlyIssues = false;
@@ -259,7 +222,6 @@ function refreshHealth() {
   const summary = '已检测 '+done.length+' / '+items.length+' · '+issues.length+' 项需关注';
   $('health').hidden = !items.length || !done.length && !busy;
   $('health').textContent = busy ? '检测中 '+$('meter').value+' / '+$('meter').max : summary;
-  $('summary').textContent = summary;
   $('counts').textContent = summary;
   $('scan').disabled = busy || !items.length;
   $('retry').disabled = busy || !issues.length;
@@ -285,7 +247,7 @@ async function startScan(rows) {
   if (busy || !rows.length) return refreshHealth();
   busy = true;
   onlyIssues = false;pageStates.set('report',0);
-  $('all').disabled = true;
+  $('fast-check').disabled = true;
   const meter = $('meter');
   meter.max = rows.length;
   meter.value = 0;
@@ -298,7 +260,7 @@ async function startScan(rows) {
     }
   } finally {
     busy = false;
-    $('all').disabled = false;
+    $('fast-check').disabled = false;
     refreshHealth();
   }
 }
@@ -384,11 +346,11 @@ $('pick-first').onclick=()=>selectRows(capacity);
 $('pick-none').onclick=()=>selectRows(0);
 $('import-close').onclick=()=>importDialog.close();
 importDialog.oncancel=e=>{if(importing)e.preventDefault();};
-$('import-edge').onclick=()=>{
- closeCommand();importFile.value='';importRows=[];importSelected.clear();
+function openImport(){
+ importFile.value='';importRows=[];importSelected.clear();
  pageStates.set('import',0);capacity=Math.max(0,MAX_BOOKMARKS-items.length);skipped='';
  renderImportPage();importDialog.showModal();
-};
+}
 function lockImport(locked){
  importing=locked;
  for(const control of importDialog.querySelectorAll('button,input'))control.disabled=locked;
@@ -429,4 +391,4 @@ $('import-save').onclick=async()=>{
  }
 };
 
-paintAction($('import-edge'),'导入收藏夹','download');
+
