@@ -152,7 +152,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http: https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https: http:; connect-src 'self'; frame-src http: https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
 	uid, admin := a.user(r)
 	if uid == "" {
 		fail(w, 401, "NAS session required")
@@ -167,6 +167,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(p, "/api/") {
 		if r.Method != "GET" && r.Header.Get("X-WebDock-Request") != "1" {
 			fail(w, 403, "request header required")
+			return
+		}
+		if p == "/api/desktop" {
+			a.desktopAPI(w,r,uid)
 			return
 		}
 		if p == "/api/update" || strings.HasPrefix(p, "/api/update/") {
@@ -194,6 +198,9 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "", "/":
 		file = "index.html"
 		typ = "text/html; charset=utf-8"
+	case "/desktop.js":
+		file = "desktop.js"
+		typ = "application/javascript; charset=utf-8"
 	case "/app.js":
 		file = "app.js"
 		typ = "application/javascript; charset=utf-8"
