@@ -4,6 +4,7 @@ import (
  "encoding/json"
  "errors"
  "fmt"
+ "io"
  "os"
  "path/filepath"
  "strings"
@@ -15,6 +16,7 @@ type Folder struct {
  ID string `json:"id"`
  Name string `json:"name"`
  Icon string `json:"icon"`
+ Image string `json:"image,omitempty"`
 }
 type Library struct {
  Schema int `json:"schema"`
@@ -67,7 +69,7 @@ func (s *Store) readLibrary(uid string)(Library,error){
   if e=json.Unmarshal(raw,&l);e!=nil{return l,e}
   if l.Schema!=1||l.Folders==nil||l.Bookmarks==nil||len(l.Folders)>maxFolders||len(l.Bookmarks)>maxBookmarks{return l,errors.New("invalid library")}
   ids:=map[string]bool{};names:=map[string]bool{}
-  for _,f:=range l.Folders{if !idPattern.MatchString(f.ID)||ids[f.ID]||names[f.Name]||!validFolderName(f.Name)||!validFolderIcon(f.Icon){return l,errors.New("invalid folder")};ids[f.ID]=true;names[f.Name]=true}
+  for _,f:=range l.Folders{if !idPattern.MatchString(f.ID)||ids[f.ID]||names[f.Name]||!validFolderName(f.Name)||!validFolderIcon(f.Icon)||!validDesktopImage(f.Image,128<<10){return l,errors.New("invalid folder")};ids[f.ID]=true;names[f.Name]=true}
   for _,b:=range l.Bookmarks{if b.FolderID!=""&&!ids[b.FolderID]{return l,errors.New("invalid folder reference")}}
   return l,nil
  }
@@ -107,25 +109,28 @@ func (a *App) foldersAPI(w http.ResponseWriter,r *http.Request,uid string){
   ID string `json:"id"`
   Name string `json:"name"`
   Icon string `json:"icon"`
+  Image string `json:"image"`
   Target string `json:"target"`
   Mode string `json:"mode"`
   Before string `json:"before"`
  }
- if decode(w,r,&req)!=nil{fail(w,400,"invalid folder request");return}
+ r.Body=http.MaxBytesReader(w,r.Body,256<<10)
+ decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
+ if decoder.Decode(&req)!=nil||decoder.Decode(new(any))!=io.EOF{fail(w,400,"invalid folder request");return}
  req.Name=strings.TrimSpace(req.Name)
  index:=l.folderIndex(req.ID)
  resultID:=req.ID
  switch req.Action{
  case "create":
-  if !validFolderName(req.Name)||!validFolderIcon(req.Icon){fail(w,400,"收藏夹名称或图标无效");return}
+  if !validFolderName(req.Name)||!validFolderIcon(req.Icon)||!validDesktopImage(req.Image,128<<10){fail(w,400,"收藏夹名称或图标无效");return}
   if l.nameIndex(req.Name)>=0{fail(w,409,"收藏夹名称已存在");return}
   if len(l.Folders)>=maxFolders{fail(w,409,fmt.Sprintf("收藏夹上限 %d",maxFolders));return}
-  resultID=newID();l.Folders=append(l.Folders,Folder{ID:resultID,Name:req.Name,Icon:req.Icon})
+  resultID=newID();l.Folders=append(l.Folders,Folder{ID:resultID,Name:req.Name,Icon:req.Icon,Image:req.Image})
  case "edit":
   if index<0{fail(w,404,"收藏夹不存在");return}
-  if !validFolderName(req.Name)||!validFolderIcon(req.Icon){fail(w,400,"收藏夹名称或图标无效");return}
+  if !validFolderName(req.Name)||!validFolderIcon(req.Icon)||!validDesktopImage(req.Image,128<<10){fail(w,400,"收藏夹名称或图标无效");return}
   if i:=l.nameIndex(req.Name);i>=0&&i!=index{fail(w,409,"收藏夹名称已存在，请使用合并功能");return}
-  l.Folders[index].Name=req.Name;l.Folders[index].Icon=req.Icon
+  l.Folders[index].Name=req.Name;l.Folders[index].Icon=req.Icon;l.Folders[index].Image=req.Image
  case "merge","delete":
   if index<0{fail(w,404,"收藏夹不存在");return}
   if req.Action=="merge"&&(req.Target==req.ID||l.folderIndex(req.Target)<0){fail(w,400,"目标收藏夹无效");return}
@@ -148,6 +153,8 @@ func (a *App) foldersAPI(w http.ResponseWriter,r *http.Request,uid string){
   l.Folders=append(l.Folders,Folder{});copy(l.Folders[at+1:],l.Folders[at:]);l.Folders[at]=f
  default:fail(w,400,"invalid folder action");return
  }
+ totalImageBytes:=0;for _,f:=range l.Folders{totalImageBytes+=len(f.Image)}
+ if totalImageBytes>32<<20{fail(w,413,"收藏夹图标总容量超过 32 MiB");return}
  if e=a.store.writeLibrary(uid,l);e!=nil{fail(w,500,"收藏夹保存失败");return}
  reply(w,200,map[string]any{"id":resultID,"folders":l.Folders,"bookmarks":l.view()})
 }
