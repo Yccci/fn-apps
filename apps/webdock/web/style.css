@@ -346,7 +346,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {outline:3px sol
 .page-nav span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* Library workspace */
-#dashboard.library-mode {background:var(--bg);color:var(--ink)}
+#dashboard.library-mode {color:var(--ink)}
+#dashboard.library-mode[data-wall=mist],#dashboard.library-mode[data-wall=image]{background:var(--bg)}
 .library-mode ~ #quick-actions #fast-add {display:none!important}
 #library {display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100%}
 .rail {
