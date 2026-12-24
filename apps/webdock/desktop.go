@@ -17,7 +17,9 @@ import (
  "strings"
 )
 
-const layoutMaxBytes = 6 << 20
+const layoutMaxBytes = 32 << 20
+const maxDesktopTiles = 2000
+const maxDesktopRow = 6000
 type desktopBox struct {
  Left int `json:"left"`
  Top int `json:"top"`
@@ -84,14 +86,14 @@ func validateDesktop(p desktopPrefs) error {
  switch p.Background {case "mist","night","sand","forest","color","image":default:return bad}
  if !validDesktopImage(p.Wallpaper,2<<20) || (p.Background=="image"&&p.Wallpaper==""){return bad}
  if p.FaviconMode!=""&&p.FaviconMode!="auto"&&p.FaviconMode!="off"{return bad}
- if p.Tiles==nil||p.Order==nil||p.Icons==nil||len(p.Tiles)>403||len(p.Order)>200||len(p.Icons)>200{return bad}
+ if p.Tiles==nil||p.Order==nil||p.Icons==nil||len(p.Tiles)>maxDesktopTiles||len(p.Order)>maxBookmarks||len(p.Icons)>maxBookmarks{return bad}
  ids:=map[string]bool{}; refs:=map[string]bool{}; cells:=map[int]bool{}
  for _,t:=range p.Tiles{
   if b:=t.Box; b!=nil {
    if b.Left<0 || b.Left>100000 || b.Top<0 || b.Top>100000 ||
     b.Width<1 || b.Width>100000 || b.Height<96 || b.Height>32768 { return bad }
   }
-  if !tileRE.MatchString(t.ID)||ids[t.ID]||t.X<0||t.Y<0||t.Y>660||t.W<1||t.W>6||t.H<1||t.H>3||t.X+t.W>6{return bad}
+  if !tileRE.MatchString(t.ID)||ids[t.ID]||t.X<0||t.Y<0||t.Y>maxDesktopRow||t.W<1||t.W>6||t.H<1||t.H>3||t.X+t.W>6{return bad}
   ids[t.ID]=true
   switch t.Kind{
   case "clock","status","search":if t.Ref!=""{return bad}
@@ -128,10 +130,13 @@ func (a *App) desktopAPI(w http.ResponseWriter,r *http.Request,uid string){
   d:=json.NewDecoder(r.Body);d.DisallowUnknownFields()
   var p desktopPrefs
   if d.Decode(&p)!=nil||d.Decode(new(any))!=io.EOF||validateDesktop(p)!=nil{fail(w,400,"invalid desktop configuration");return}
+  // Check serialized size as well as request size (JSON escaping can expand it).
+  encoded,e:=json.Marshal(p)
+  if e!=nil||len(encoded)+1>layoutMaxBytes{fail(w,413,"desktop configuration exceeds 32 MiB");return}
   f,e:=os.CreateTemp(a.store.dir,".desktop-")
   if e!=nil{fail(w,500,"desktop write failed");return}
   defer os.Remove(f.Name());defer f.Close()
-  if e=json.NewEncoder(f).Encode(p);e==nil{e=f.Sync()}
+  if _,e=f.Write(append(encoded,'\n'));e==nil{e=f.Sync()}
   if e==nil{e=f.Close()}
   if e==nil{e=os.Rename(f.Name(),path)}
   if e!=nil{fail(w,500,"desktop write failed");return}
