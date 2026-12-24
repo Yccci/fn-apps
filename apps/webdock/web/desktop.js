@@ -28,7 +28,7 @@ function themeDesktop(config = desktop){
  else{wall.removeAttribute('src');wall.hidden=true;}
 }
 function activateBookmark(b){
- open(b.url);
+ launchSite(b.url);
 }
 function bookmarkIcon(b){
  const badge=el('span','','desktop-icon');
@@ -199,7 +199,7 @@ function bookmarkActions(b, anchor, event) {
   const list = $('shortcut-list');
   list.replaceChildren();
   const actions = [
-    ['↗','新标签页打开',()=>open(b.url)],
+    ['↗','新标签页打开',()=>launchSite(b.url)],
     ['copy','复制网址',async()=>{
       try { await navigator.clipboard.writeText(b.url); note('已复制网址'); }
       catch { edit(b); $('url').select(); }
