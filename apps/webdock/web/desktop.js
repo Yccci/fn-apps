@@ -47,11 +47,11 @@ function reconcileDesktop(){
  }
  for(const g of groups)if(!desktop.tiles.some(t=>t.kind==='group'&&t.ref===g))addTile('group',g,3,2);
 }
-function themeDesktop(){
- dashboard.dataset.wall=desktop.background;
- for(const [k,v] of Object.entries({gap:desktop.gap+'px',radius:desktop.radius+'px',icon:desktop.iconSize+'px',opacity:desktop.opacity+'%',shade:desktop.shade/100,blur:desktop.blur+'px',color:desktop.color}))dashboard.style.setProperty('--desk-'+k,String(v));
+function themeDesktop(config = desktop){
+ dashboard.dataset.wall=config.background;
+ for(const [k,v] of Object.entries({gap:config.gap+'px',radius:config.radius+'px',icon:config.iconSize+'px',opacity:config.opacity+'%',shade:config.shade/100,blur:config.blur+'px',color:config.color}))dashboard.style.setProperty('--desk-'+k,String(v));
  const wall=$('desktop-wallpaper');
- const source=desktop.background==='image'?desktop.wallpaper:'';
+ const source=config.background==='image'?config.wallpaper:'';
  if(source){if(wall.getAttribute('src')!==source)wall.src=source;wall.hidden=false;}
  else{wall.removeAttribute('src');wall.hidden=true;}
 }
@@ -82,10 +82,18 @@ function bookmarkNode(b,group){
  const btn=button('',b.name+' · '+status(b),()=>activateBookmark(b),'desk-launch');
  btn.append(bookmarkIcon(b));if(desktop.labels)btn.append(el('span',b.name,'desk-label'));
  if(desktopEditing)btn.classList.add('desk-launch-editing');
+ node.dataset.bookmark = b.id;
  node.append(btn);
- const menu=button('⋯','书签选项：'+b.name,()=>openBookmarkOptions(b),'desk-more');
+ const menu=button('⋯','书签选项：'+b.name,e=>bookmarkActions(b,e.currentTarget),'desk-more');
  node.append(menu);
- node.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();openBookmarkOptions(b);});
+ node.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();bookmarkActions(b,btn,e);});
+ let hold;
+ const release = () => clearTimeout(hold);
+ btn.addEventListener('pointerdown', e => {
+   if (e.pointerType !== 'touch' || desktopEditing) return;
+   hold = setTimeout(() => bookmarkActions(b,btn,e), 520);
+ });
+ for (const event of ['pointermove','pointerup','pointercancel','contextmenu']) btn.addEventListener(event,release);
  if(desktopEditing){
   node.draggable=true;
   node.addEventListener('dragstart',e=>{e.stopPropagation();desktopDrag={type:'bookmark',id:b.id};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',b.id);});
@@ -131,8 +139,8 @@ function renderTile(t,rows){
  const node=el('article','','desk-tile tile-'+t.kind);
  node.style.setProperty('--x',String(t.x+1));node.style.setProperty('--y',String(t.y+1));node.style.setProperty('--w',String(t.w));node.style.setProperty('--h',String(t.h));
  const head=el('div','','tile-head');head.append(el('span',tileTitle(t),'tile-title'));editTileControls(t,head);node.append(head);
- if(t.kind==='group'&&!desktopEditing&&!$('search').value.trim()){
-  const collapsed=collapsedGroups.has(t.ref);
+ if(t.kind==='group'&&!activeGroup&&!desktopEditing&&!$('search').value.trim()){
+  const collapsed=!activeGroup && collapsedGroups.has(t.ref);
   node.classList.toggle('desk-group-collapsed',collapsed);
   const toggle=button(collapsed?'›':'⌄',collapsed?'展开 '+t.ref:'折叠 '+t.ref,()=>{
    if(collapsedGroups.has(t.ref))collapsedGroups.delete(t.ref);else collapsedGroups.add(t.ref);
@@ -146,7 +154,7 @@ function renderTile(t,rows){
  }else if(t.kind==='search'){
   const form=el('form','','desk-search'),input=document.createElement('input');input.placeholder='搜索书签或输入网址';input.value=$('search').value;input.setAttribute('aria-label','桌面搜索');
   input.oninput=()=>{$('search').value=input.value;renderSidebarOnly();};
-  form.onsubmit=e=>{e.preventDefault();const q=input.value.trim();if(!q)return;if(/^https?:\/\//i.test(q)||(!/\s/.test(q)&&/[.:]/.test(q))){open(q);}else{$('search').value=q;render();}};
+  form.onsubmit=e=>{e.preventDefault();runCommand(input.value.trim());};
   form.append(input,button('↵','打开地址或搜索',()=>form.requestSubmit(),'desk-action'));node.append(form);
  }else if(t.kind==='group'){
   const body=el('div','','desk-apps');const bs=orderedBookmarks(rows.filter(b=>categoryOf(b)===t.ref));
@@ -175,14 +183,32 @@ function renderDesktop(){
  $('quick-actions').hidden=desktopEditing||dashboard.hidden;
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
  $('desktop-settings').disabled=desktopSaving||desktopReadOnly;$('desktop-edit').disabled=desktopReadOnly;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
- const q=$('search').value.trim().toLowerCase(),rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
+ renderGroups();
+ const q=$('search').value.trim().toLowerCase(),rows=items.filter(b=>!activeGroup||desktopEditing||q||categoryOf(b)===activeGroup).filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
  const focused=grid.querySelector('.desk-search input:focus'),selection=focused?[focused.selectionStart,focused.selectionEnd]:null;
+ const animate = motionEnabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const previous = new Map();
+ if (animate && (desktopEditing || activeGroup !== grid.dataset.group)) {
+   for (const node of grid.querySelectorAll('[data-bookmark]')) previous.set(node.dataset.bookmark,node.getBoundingClientRect());
+ }
+ grid.dataset.group = activeGroup;
  grid.replaceChildren();
  const tiles=desktop.tiles.filter(t=>!t.hidden).sort((a,b)=>a.y-b.y||a.x-b.x);
- for(const t of tiles){if(!desktopEditing&&q&&((t.kind==='group'&&!rows.some(b=>categoryOf(b)===t.ref))||(t.kind==='bookmark'&&!rows.some(b=>b.id===t.ref))))continue;grid.append(renderTile(t,rows));}
+ for(const t of tiles){if(!desktopEditing&&(q||activeGroup)&&((t.kind==='group'&&!rows.some(b=>categoryOf(b)===t.ref))||(t.kind==='bookmark'&&!rows.some(b=>b.id===t.ref))))continue;grid.append(renderTile(t,rows));}
+ if(q && !rows.length && !desktopEditing) grid.append(el('p','没有匹配的书签，按回车打开网址','no-results'));
  if(!items.length)grid.append(button('＋ 添加第一个书签','添加书签',()=>edit(),'desk-empty'));
  if(selection){const input=grid.querySelector('.desk-search input');if(input){input.focus();input.setSelectionRange(...selection);}}
  tickDesktop();
+ if (previous.size) {
+   for (const node of grid.querySelectorAll('[data-bookmark]')) {
+     const old = previous.get(node.dataset.bookmark);
+     const rect = node.getBoundingClientRect();
+     if (!old) node.animate([{opacity:0},{opacity:1}],180);
+     else if (old.left !== rect.left || old.top !== rect.top) {
+       node.animate([{transform:'translate('+(old.left-rect.left)+'px,'+(old.top-rect.top)+'px)'},{transform:'none'}],{duration:210,easing:'ease-out'});
+     }
+   }
+ }
 }
 function renderSidebarOnly(){render();}
 function beginDesktop(){
@@ -245,15 +271,21 @@ function imageURL(value){if(!value)return '';if(value.startsWith('data:image/'))
 const settingKeys=['background','color','blur','shade','opacity','radius','iconSize','gap','labels','dots','favicons'];
 let settingWallpaper='';
 function openSettings(){
- beginDesktop();if(!desktopEditing)return;closeCommand();
+ if (!desktopReady || desktopSaving || desktopReadOnly) return;
+ standaloneSettings = !desktopEditing;
+ beginDesktop();
+ if (!desktopEditing) return;
+ closeCommand();
+ selectSection(0);
  for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=desktop[k];else input.value=desktop[k];}
  $('pref-dock').value=dockMode;$('pref-motion').checked=motionEnabled;$('pref-centered').checked=centeredDesktop;
  settingWallpaper=desktop.wallpaper;syncSettingRanges();
  $('pref-wallpaper').value=settingWallpaper.startsWith('data:')?'':settingWallpaper;$('pref-file').value='';
  $('pref-file-info').textContent=settingWallpaper.startsWith('data:')?'已保存本地图片':'支持 PNG/JPEG，最大 2 MB';
+ $('settings-form').querySelector('button.primary').textContent=standaloneSettings?'保存设置':'应用到布局';
  $('settings-dialog').showModal();
 }
-$('pref-file').onchange=async()=>{try{settingWallpaper=await readLocalImage($('pref-file').files[0],2<<20);$('pref-wallpaper').value='';$('pref-background').value='image';$('pref-file-info').textContent='已选择本地壁纸';}catch(e){showError(e.message);}};
+$('pref-file').onchange=async()=>{try{settingWallpaper=await readLocalImage($('pref-file').files[0],2<<20);$('pref-wallpaper').value='';$('pref-background').value='image';$('pref-file-info').textContent='已选择本地壁纸';previewSettings();}catch(e){showError(e.message);}};
 $('settings-form').onsubmit=e=>{
  e.preventDefault();try{
  const next=cloneDesktop(desktop);
@@ -261,10 +293,11 @@ $('settings-form').onsubmit=e=>{
  next.faviconMode=next.favicons?'auto':'off';
  const remote=$('pref-wallpaper').value.trim();next.wallpaper=remote?imageURL(remote):settingWallpaper.startsWith('data:')?settingWallpaper:'';
  if(next.background==='image'&&!next.wallpaper)throw Error('请选择壁纸或输入 HTTPS 图片网址');
- desktop=next;dockMode=$('pref-dock').value;motionEnabled=$('pref-motion').checked;centeredDesktop=$('pref-centered').checked;applyLocalAppearance();$('settings-dialog').close();renderDesktop();
+ desktop=next;dockMode=$('pref-dock').value;motionEnabled=$('pref-motion').checked;centeredDesktop=$('pref-centered').checked;applyLocalAppearance();$('settings-dialog').close('apply');
+ if (standaloneSettings) saveDesktop(); else renderDesktop();
  }catch(err){showError(err.message);}
 };
-$('settings-close').onclick=()=>$('settings-dialog').close();
+$('settings-close').onclick=()=>$('settings-dialog').close('cancel');
 $('settings-reset').onclick=()=>{const d=desktopDefaults();for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=d[k];else input.value=d[k];}$('pref-dock').value='auto';$('pref-motion').checked=true;$('pref-centered').checked=false;syncSettingRanges();settingWallpaper='';$('pref-wallpaper').value='';$('pref-file').value='';$('pref-file-info').textContent='已恢复默认外观';};
 let iconImage='';
 function openBookmarkOptions(b){
@@ -296,3 +329,93 @@ setInterval(tickDesktop,15000);
 
 function syncSettingRanges(){for(const o of document.querySelectorAll('output[data-for]')){const input=$(o.dataset.for);o.value=input.value;}}
 for(const input of $('settings-dialog').querySelectorAll('input[type=range]'))input.addEventListener('input',syncSettingRanges);
+
+let standaloneSettings = false;
+let activeGroup = '';
+const settings = $('settings-dialog');
+const fields = Array.from($('settings-form').children).filter(node => node.matches('label,.desk-range-grid,.desk-switches'));
+function selectSection(index) {
+  fields.forEach((field,i) => field.hidden = (i < 4 ? 0 : i === 4 ? 1 : 2) !== index);
+  Array.from($('setting-tabs').children).forEach((tab,i) => tab.setAttribute('aria-pressed',String(i===index)));
+}
+['背景','布局','浏览与显示'].forEach((name,i) => {
+  $('setting-tabs').append(button(name,name,()=>selectSection(i)));
+});
+settings.addEventListener('cancel', e => {
+  e.preventDefault();
+  settings.close('cancel');
+});
+settings.addEventListener('close', () => {
+  if (settings.returnValue === 'apply') return;
+  if (standaloneSettings) cancelDesktop();
+  else themeDesktop();
+});
+function previewSettings() {
+  const draft = {...desktop};
+  for (const key of settingKeys) {
+    const input = $('pref-'+key);
+    draft[key] = input.type === 'checkbox' ? input.checked : input.value;
+  }
+  const url = $('pref-wallpaper').value.trim();
+  draft.wallpaper = url ? (/^https:\/\//i.test(url) ? url : '') : settingWallpaper;
+  themeDesktop(draft);
+}
+settings.addEventListener('input', e => {
+  if (!e.target.matches('[type=url],[type=file]')) previewSettings();
+});
+$('pref-wallpaper').addEventListener('change',previewSettings);
+$('settings-reset').addEventListener('click',previewSettings);
+
+function renderGroups() {
+  const groups = [...new Set(items.map(categoryOf))];
+  const nav = $('groups');
+  if (!groups.includes(activeGroup)) activeGroup = '';
+  nav.hidden = desktopEditing || groups.length < 2 || !!$('search').value.trim();
+  dashboard.classList.toggle('filtered',!desktopEditing && !!(activeGroup || $('search').value.trim()));
+  if (nav.hidden) { if (groups.length < 2) activeGroup=''; return; }
+  nav.replaceChildren();
+  for (const group of ['',...groups]) {
+    const tab = button(group || '全部',group || '全部书签',()=>{
+      activeGroup = group;
+      renderDesktop();
+    });
+    tab.textContent = group || '全部';
+    tab.setAttribute('aria-pressed',String(activeGroup === group));
+    nav.append(tab);
+  }
+}
+
+function bookmarkActions(b, anchor, event) {
+  const menu = $('shortcuts');
+  if (menu.open) return;
+  if (desktopEditing) return openBookmarkOptions(b);
+  $('shortcut-name').textContent = b.name;
+  const list = $('shortcut-list');
+  list.replaceChildren();
+  const actions = [
+    ['⌂','内嵌打开',()=>open(b.url)],
+    ['↗','新标签页打开',()=>window.open(b.url,'_blank','noopener,noreferrer')],
+    ['copy','复制网址',async()=>{
+      try { await navigator.clipboard.writeText(b.url); note('已复制网址'); }
+      catch { edit(b); $('url').select(); }
+    }],
+    ['edit','编辑书签',()=>edit(b)],
+    ['▦','移动到分类',()=>{edit(b);$('category').select();}],
+    ['⚙','图标与打开方式',()=>openBookmarkOptions(b)],
+    ['◉','检测连接',()=>startScan([b])],
+    ['trash','删除书签',()=>remove(b)]
+  ];
+  for (const [icon,label,run] of actions) {
+    const action = button(label,label,()=>{menu.close();run();});
+    paintAction(action,label,icon);
+    list.append(action);
+  }
+  const rect = anchor.getBoundingClientRect();
+  menu.showModal();
+  menu.style.left = Math.max(8,Math.min(event?.clientX || rect.left,innerWidth-menu.offsetWidth-8))+'px';
+  menu.style.top = Math.max(8,Math.min(event?.clientY || rect.bottom,innerHeight-menu.offsetHeight-8))+'px';
+}
+$('shortcuts').addEventListener('click', e=>{
+  const rect = e.currentTarget.getBoundingClientRect();
+  if (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) e.currentTarget.close();
+});

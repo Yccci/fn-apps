@@ -10,6 +10,7 @@ function button(text,title,fn,cls=''){let b=document.createElement('button');b.t
 function el(tag,text='',cls=''){const x=document.createElement(tag);x.textContent=text;x.className=cls;return x;}
 function status(b){let r=results.get(b.id);if(!r)return '尚未检测';if(r.state==='checking')return '检测中…';if(r.state==='reachable'||r.state==='http_error')return `HTTP ${r.code} · ${r.ms}ms · ${r.frame==='restricted'?'存在嵌入策略':'iframe 未确认'}`;return r.state==='blocked'?'策略禁止探测':r.state==='failed'?'连接失败 / 超时':'检测未完成';}
 function render(){
+ refreshHealth();
  if(typeof renderDesktop==='function')renderDesktop();
  if($('command-dialog').open)renderCommand();
 }
@@ -67,24 +68,28 @@ function renderCommand(){
  for(const b of rows){
   const row=el('div','','command-row'),launch=button('',b.name,()=>{closeCommand();if(typeof activateBookmark==='function')activateBookmark(b);else open(b.url);},'command-bookmark');
   launch.append(el('span',b.name,'command-name'),el('small',(b.category?b.category+' · ':'')+b.url,'command-url'));
-  const more=button('⋯','书签选项：'+b.name,()=>{closeCommand();if(typeof openBookmarkOptions==='function')openBookmarkOptions(b);else edit(b);},'command-more');
+  const more=button('⋯','书签选项：'+b.name,()=>{closeCommand();bookmarkActions(b,$('quick-open'));},'command-more');
   row.append(launch,more);target.append(row);
  }
  if(!rows.length)target.append(el('p',q?'没有匹配书签，可输入网址直接打开。':'还没有书签，点击添加书签。','command-empty'));
 }
-function runCommand(){
- const raw=$('address').value.trim();if(!raw)return;
+function runCommand(raw=$('address').value.trim()){
+ if(!raw)return;
  const q=raw.toLowerCase(),rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
  const exact=rows.find(b=>b.name.toLowerCase()===q||b.url.toLowerCase()===q);
  if(exact){closeCommand();activateBookmark(exact);return;}
  if(/^https?:\/\//i.test(raw)||(!/\s/.test(raw)&&(/[.:]/.test(raw)||raw==='localhost'))){open(raw);return;}
  if(rows.length===1){closeCommand();activateBookmark(rows[0]);return;}
+ if (!$('command-dialog').open) showCommand();
+ $('address').value=raw;
  renderCommand();
 }
-function edit(b=null){editing=b?.id||'';$('editTitle').textContent=b?'编辑书签':'新建书签';$('name').value=b?.name||'';$('url').value=b?.url||'';$('category').value=b?.category||'';$('editor').showModal();}
+function edit(b=null){
+ $('known-groups').replaceChildren(...Array.from(new Set(items.map(x=>x.category).filter(Boolean)), name=>new Option(name,name)));
+editing=b?.id||'';$('editTitle').textContent=b?'编辑书签':'新建书签';$('name').value=b?.name||'';$('url').value=b?.url||'';$('category').value=b?.category||'';$('editor').showModal();}
 async function remove(b){if(!await askUser('删除书签「'+b.name+'」？'))return;try{await api('bookmarks/'+b.id,'DELETE');results.delete(b.id);await load();note('书签已删除')}catch(e){note(e.message)}}
-async function check(b){if(results.get(b.id)?.state==='checking')return;results.set(b.id,{state:'checking'});render();try{let r=await api('check','POST',{url:b.url});if(items.find(x=>x.id===b.id)?.url===b.url)results.set(b.id,r);}catch(e){results.set(b.id,{state:'failed'});note('检测失败：'+e.message)}render()}
-$('all').onclick=async()=>{if(busy)return;busy=true;$('all').disabled=true;let batch=[...items];for(let i=0;i<batch.length;i++){$('summary').textContent=`检测 ${i+1} / ${batch.length}`;await check(batch[i]);await new Promise(r=>setTimeout(r,320))}$('summary').textContent=`检测完成 · ${batch.length} 条`;$('all').disabled=false;busy=false};
+async function check(b){if(results.get(b.id)?.state==='checking')return;results.set(b.id,{state:'checking'});render();try{let r=await api('check','POST',{url:b.url});if(items.find(x=>x.id===b.id)?.url===b.url)results.set(b.id,r);}catch(e){if(items.some(x=>x.id===b.id && x.url===b.url)) results.set(b.id,{state:'failed'});note('检测失败：'+e.message)}render()}
+$('all').onclick = () => { closeCommand(); startScan(items); };
 $('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);showError(e.message)}};
 $('navigate').onsubmit=e=>{e.preventDefault();runCommand();};
 $('command-external').onclick=()=>{try{const raw=$('address').value.trim();if(!raw)return;const u=urlOf(raw);window.open(u,'_blank','noopener,noreferrer');closeCommand();}catch(e){showError(e.message);}};
@@ -203,6 +208,9 @@ function showError(message) {
 
 function paintAction(node, label, key = label) {
   const paths = {
+    'copy':'M9 9h12v12H9ZM15 6V3H3v12h3',
+    'edit':'M4 16 17 3l4 4L8 20l-5 1ZM14 6l4 4',
+    'trash':'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
     '⌂':'M3 10 12 3l9 7v10H15v-7H9v7H3Z',
     '‹':'M15 5l-7 7 7 7',
     '↻':'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
@@ -225,7 +233,7 @@ function paintAction(node, label, key = label) {
     '↵':'M20 5v10H4m6-6-6 6 6 6'
   };
   const symbol = key.split(' ')[0];
-  if (!Object.hasOwn(paths, symbol)) {
+  if (!Object.prototype.hasOwnProperty.call(paths, symbol)) {
     node.textContent = label;
     return;
   }
@@ -248,7 +256,66 @@ paintAction($('fast-check'), '', '◉');
 paintAction($('fast-layout'), '', '▦');
 $('fast-add').onclick = () => $('desktop-new').click();
 $('fast-layout').onclick = () => $('desktop-edit').click();
-$('fast-check').onclick = () => {
-  showCommand();
-  $('all').click();
-};
+$('fast-check').onclick = () => startScan(items);
+paintAction($('fast-settings'), '', '⚙');
+$('fast-settings').onclick = () => $('desktop-settings').click();
+paintAction($('report-close'), '×');
+
+let onlyIssues = false;
+function hasIssue(b) {
+  const result = results.get(b.id);
+  return !!result && result.state !== 'checking' &&
+    (result.state !== 'reachable' || result.frame === 'restricted');
+}
+function refreshHealth() {
+  const issues = items.filter(hasIssue);
+  const done = items.filter(b=>results.has(b.id) && results.get(b.id).state !== 'checking');
+  const summary = '已检测 '+done.length+' / '+items.length+' · '+issues.length+' 项需关注';
+  $('health').hidden = !items.length || !done.length && !busy;
+  $('health').textContent = busy ? '检测中 '+$('meter').value+' / '+$('meter').max : summary;
+  $('summary').textContent = summary;
+  $('counts').textContent = summary;
+  $('scan').disabled = busy || !items.length;
+  $('retry').disabled = busy || !issues.length;
+  $('exceptions').setAttribute('aria-pressed',String(onlyIssues));
+  if (!$('report').open) return;
+  const list = $('report-list');
+  list.replaceChildren();
+  const rows = onlyIssues ? issues : items;
+  if (!rows.length) list.append(el('p',items.length?'暂无异常记录':'请先添加书签'));
+  for (const b of rows) {
+    const row = el('div','','scan-row');
+    const name = el('div',b.name);
+    name.append(el('small',status(b)));
+    row.classList.toggle('issue',hasIssue(b));
+    row.append(name,button('编辑','编辑 '+b.name,()=>{$('report').close();edit(b);}));
+    list.append(row);
+  }
+}
+async function startScan(rows) {
+  if (!$('report').open) $('report').showModal();
+  if (busy || !rows.length) return refreshHealth();
+  busy = true;
+  onlyIssues = false;
+  $('all').disabled = true;
+  const meter = $('meter');
+  meter.max = rows.length;
+  meter.value = 0;
+  try {
+    for (const b of rows) {
+      if (items.some(x=>x.id===b.id && x.url===b.url)) await check(b);
+      meter.value++;
+      refreshHealth();
+      if (meter.value < meter.max) await new Promise(resolve=>setTimeout(resolve,320));
+    }
+  } finally {
+    busy = false;
+    $('all').disabled = false;
+    refreshHealth();
+  }
+}
+$('health').onclick = () => { $('report').showModal(); refreshHealth(); };
+$('report-close').onclick = () => $('report').close();
+$('exceptions').onclick = () => { onlyIssues = !onlyIssues; refreshHealth(); };
+$('retry').onclick = () => startScan(items.filter(hasIssue));
+$('scan').onclick = () => startScan(items);
