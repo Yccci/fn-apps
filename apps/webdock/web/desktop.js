@@ -1,7 +1,7 @@
 'use strict';
 // Desktop configuration is separate from bookmark data. No external grid library.
 const desktopDefaults=()=>({schema:1,background:'mist',wallpaper:'',color:'#243c4d',blur:0,shade:20,opacity:74,radius:22,iconSize:52,gap:16,labels:true,dots:true,favicons:false,tiles:[],order:[],icons:{}});
-let desktop=desktopDefaults(),savedDesktop=null,desktopEditing=false,desktopReady=false,desktopSaving=false,desktopReadOnly=false,desktopDrag=null,iconEditing=null;
+let desktop=desktopDefaults(),savedDesktop=null,savedLocalAppearance=null,desktopEditing=false,desktopReady=false,desktopSaving=false,desktopReadOnly=false,desktopDrag=null,iconEditing=null;
 const cloneDesktop=x=>JSON.parse(JSON.stringify(x));
 const grid=$('desktop-grid'), dashboard=$('dashboard');
 function categoryOf(b){return b.category||'未分类';}
@@ -39,7 +39,11 @@ function reconcileDesktop(){
  for(const b of items)if(!desktop.order.includes(b.id))desktop.order.push(b.id);
  desktop.tiles=desktop.tiles.filter(t=>t.kind==='bookmark'?ids.has(t.ref):t.kind==='group'?groups.has(t.ref):true);
  for(const id of Object.keys(desktop.icons))if(!ids.has(id))delete desktop.icons[id];
- for(const kind of ['clock','search','status'])if(!desktop.tiles.some(t=>t.kind===kind))addTile(kind,'',kind==='search'?4:2,1);
+ const fresh=desktop.tiles.length===0;
+ for(const kind of ['clock','search','status'])if(!desktop.tiles.some(t=>t.kind===kind)){
+  const t=addTile(kind,'',kind==='clock'?6:kind==='search'?4:2,1);
+  if(fresh&&kind==='search')placeTile(t,1,1);
+ }
  for(const g of groups)if(!desktop.tiles.some(t=>t.kind==='group'&&t.ref===g))addTile('group',g,3,2);
 }
 function themeDesktop(){
@@ -66,7 +70,7 @@ function bookmarkIcon(b){
  if(src){
   const img=document.createElement('img');img.alt='';img.referrerPolicy='no-referrer';img.loading='lazy';
   img.onload=()=>{initials.hidden=true;};img.onerror=()=>{img.remove();initials.hidden=false;};
-  img.src=src;badge.append(img);
+  img.draggable=false;img.src=src;badge.append(img);
  }
  const r=results.get(b.id);
  if(desktop.dots){const dot=el('span','','desktop-dot '+(r?.state==='reachable'?'good':r&&r.state!=='checking'?'bad':''));dot.title=status(b);badge.append(dot);}
@@ -80,6 +84,7 @@ function bookmarkNode(b,group){
  node.append(btn);
  const menu=button('⋯','书签选项：'+b.name,()=>openBookmarkOptions(b),'desk-more');
  node.append(menu);
+ node.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();openBookmarkOptions(b);});
  if(desktopEditing){
   node.draggable=true;
   node.addEventListener('dragstart',e=>{e.stopPropagation();desktopDrag={type:'bookmark',id:b.id};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',b.id);});
@@ -125,6 +130,16 @@ function renderTile(t,rows){
  const node=el('article','','desk-tile tile-'+t.kind);
  node.style.setProperty('--x',String(t.x+1));node.style.setProperty('--y',String(t.y+1));node.style.setProperty('--w',String(t.w));node.style.setProperty('--h',String(t.h));
  const head=el('div','','tile-head');head.append(el('span',tileTitle(t),'tile-title'));editTileControls(t,head);node.append(head);
+ if(t.kind==='group'&&!desktopEditing&&!$('search').value.trim()){
+  const collapsed=collapsedGroups.has(t.ref);
+  node.classList.toggle('desk-group-collapsed',collapsed);
+  const toggle=button(collapsed?'›':'⌄',collapsed?'展开 '+t.ref:'折叠 '+t.ref,()=>{
+   if(collapsedGroups.has(t.ref))collapsedGroups.delete(t.ref);else collapsedGroups.add(t.ref);
+   try{localStorage.setItem('webdock-collapsed-groups',JSON.stringify([...collapsedGroups]));}catch{}
+   renderDesktop();
+  },'desk-group-toggle');
+  toggle.setAttribute('aria-expanded',String(!collapsed));head.append(toggle);
+ }
  if(t.kind==='clock'){
   node.append(el('div','','desk-clock'),el('div','','desk-date'));
  }else if(t.kind==='status'){
@@ -145,7 +160,7 @@ function renderTile(t,rows){
    body.addEventListener('dragover',e=>{if(desktopDrag?.type==='bookmark'){e.preventDefault();e.stopPropagation();}});
    body.addEventListener('drop',e=>{if(desktopDrag?.type==='bookmark'){e.preventDefault();e.stopPropagation();const id=desktopDrag.id;desktopDrag=null;moveBookmark(id,'',t.ref);}});
   }
-  node.append(body);
+  body.hidden=node.classList.contains('desk-group-collapsed');node.append(body);
  }else if(t.kind==='bookmark'){
   const b=rows.find(x=>x.id===t.ref);if(b)node.append(bookmarkNode(b,categoryOf(b)));
  }
@@ -160,6 +175,8 @@ function renderDesktop(){
  if(!desktopReady||!bookmarksLoaded)return;
  reconcileDesktop();themeDesktop();
  dashboard.classList.toggle('desk-editing',desktopEditing);
+ $('desktop-editbar').hidden=!desktopEditing||dashboard.hidden;
+ $('quick-open').hidden=desktopEditing||dashboard.hidden;
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
  $('desktop-settings').disabled=desktopSaving||desktopReadOnly;$('desktop-edit').disabled=desktopReadOnly;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
  const q=$('search').value.trim().toLowerCase(),rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
@@ -174,19 +191,20 @@ function renderDesktop(){
 function renderSidebarOnly(){render();}
 function beginDesktop(){
  if(!desktopReady||!bookmarksLoaded||desktopSaving||desktopReadOnly)return;
- if(!desktopEditing){savedDesktop=cloneDesktop(desktop);desktopEditing=true;renderDesktop();}
+ if(!desktopEditing){if(current)home();closeCommand();savedDesktop=cloneDesktop(desktop);savedLocalAppearance={dockMode,motionEnabled,centeredDesktop};desktopEditing=true;renderDesktop();}
 }
 async function saveDesktop(){
  if(!desktopEditing||desktopSaving)return;
  desktopSaving=true;renderDesktop();
- try{desktop=await api('desktop','PUT',desktop);desktopEditing=false;savedDesktop=null;note('桌面布局已保存');}
+ try{desktop=await api('desktop','PUT',desktop);desktopEditing=false;savedDesktop=null;savedLocalAppearance=null;try{localStorage.setItem('webdock-dock-mode',dockMode);localStorage.setItem('webdock-motion',motionEnabled?'1':'0');localStorage.setItem('webdock-centered',centeredDesktop?'1':'0');}catch{}note('桌面布局已保存');}
  catch(e){note('保存桌面失败：'+e.message);}
  finally{desktopSaving=false;render();}
 }
 function cancelDesktop(){
  if(desktopSaving)return;
  if(savedDesktop)desktop=savedDesktop;
- savedDesktop=null;desktopEditing=false;render();
+ if(savedLocalAppearance){({dockMode,motionEnabled,centeredDesktop}=savedLocalAppearance);applyLocalAppearance();}
+ savedDesktop=null;savedLocalAppearance=null;desktopEditing=false;render();
 }
 grid.addEventListener('dragover',e=>{if(desktopEditing&&desktopDrag?.type==='tile'){e.preventDefault();e.dataTransfer.dropEffect='move';}});
 grid.addEventListener('drop',e=>{
@@ -233,6 +251,7 @@ let settingWallpaper='';
 function openSettings(){
  beginDesktop();if(!desktopEditing)return;
  for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=desktop[k];else input.value=desktop[k];}
+ $('pref-dock').value=dockMode;$('pref-motion').checked=motionEnabled;$('pref-centered').checked=centeredDesktop;
  settingWallpaper=desktop.wallpaper;syncSettingRanges();
  $('pref-wallpaper').value=settingWallpaper.startsWith('data:')?'':settingWallpaper;$('pref-file').value='';
  $('pref-file-info').textContent=settingWallpaper.startsWith('data:')?'已保存本地图片':'支持 PNG/JPEG，最大 2 MB';
@@ -245,11 +264,11 @@ $('settings-form').onsubmit=e=>{
  for(const k of settingKeys){const input=$('pref-'+k);next[k]=input.type==='checkbox'?input.checked:input.type==='range'?Number(input.value):input.value;}
  const remote=$('pref-wallpaper').value.trim();next.wallpaper=remote?imageURL(remote):settingWallpaper.startsWith('data:')?settingWallpaper:'';
  if(next.background==='image'&&!next.wallpaper)throw Error('请选择壁纸或输入 HTTPS 图片网址');
- desktop=next;$('settings-dialog').close();renderDesktop();
+ desktop=next;dockMode=$('pref-dock').value;motionEnabled=$('pref-motion').checked;centeredDesktop=$('pref-centered').checked;applyLocalAppearance();$('settings-dialog').close();renderDesktop();
  }catch(err){alert(err.message);}
 };
 $('settings-close').onclick=()=>$('settings-dialog').close();
-$('settings-reset').onclick=()=>{const d=desktopDefaults();for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=d[k];else input.value=d[k];}syncSettingRanges();settingWallpaper='';$('pref-wallpaper').value='';$('pref-file').value='';$('pref-file-info').textContent='已恢复默认外观';};
+$('settings-reset').onclick=()=>{const d=desktopDefaults();for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=d[k];else input.value=d[k];}$('pref-dock').value='auto';$('pref-motion').checked=true;$('pref-centered').checked=false;syncSettingRanges();settingWallpaper='';$('pref-wallpaper').value='';$('pref-file').value='';$('pref-file-info').textContent='已恢复默认外观';};
 let iconImage='';
 function openBookmarkOptions(b){
  iconEditing=b;const p=desktop.icons[b.id]||{};iconImage=p.image||'';
@@ -272,7 +291,8 @@ $('bookmark-option-edit').onclick=()=>{$('bookmark-option-dialog').close();if(ic
 $('bookmark-option-check').onclick=()=>{$('bookmark-option-dialog').close();if(iconEditing)check(iconEditing);};
 $('bookmark-option-delete').onclick=()=>{$('bookmark-option-dialog').close();if(iconEditing)remove(iconEditing);};
 $('desktop-edit').onclick=beginDesktop;$('desktop-done').onclick=saveDesktop;$('desktop-cancel').onclick=cancelDesktop;$('desktop-add').onclick=openAddTile;$('desktop-settings').onclick=openSettings;
-$('desktop-new').onclick=()=>edit();
+$('desktop-new').onclick=()=>{closeCommand();edit();};
+$('edit-appearance').onclick=openSettings;
 $('desktop-wallpaper').onerror=()=>{$('desktop-wallpaper').hidden=true;note('壁纸加载失败，已显示备用背景');};
 setInterval(tickDesktop,15000);
 (async()=>{try{desktop=await api('desktop');await initialBookmarks;desktopReady=true;render();}catch(e){note('无法读取桌面配置：'+e.message);desktopReady=true;desktopReadOnly=true;desktop=desktopDefaults();await initialBookmarks;render();$('desktop-edit').disabled=true;$('desktop-settings').disabled=true;}})();
