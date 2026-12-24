@@ -143,8 +143,8 @@ requestUpdate('update/check');
 function askUser(message, error = false) {
   const dialog = $('feedback');
   if (dialog.open) return Promise.resolve(false);
-  const deleting = message.startsWith('删除书签');
-  $('feedback-title').textContent = error ? '操作未完成' : deleting ? '删除书签' : '确认操作';
+  const deleting = message.startsWith('删除书签')||message.startsWith('删除收藏夹');
+  $('feedback-title').textContent = error ? '操作未完成' : deleting ? (message.startsWith('删除收藏夹')?'删除收藏夹':'删除书签') : '确认操作';
   $('feedback-text').textContent = message;
   $('feedback-cancel').hidden = error;
   $('feedback-ok').textContent = error ? '知道了' : deleting ? '删除' : '确定';
