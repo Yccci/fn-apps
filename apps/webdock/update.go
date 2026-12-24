@@ -248,19 +248,24 @@ func (u *updater) startInstall() error {
 func (u *updater) stage(dir string,pkg,sums releaseAsset,target string) error {
  ctx,cancel:=context.WithTimeout(context.Background(),2*time.Minute);defer cancel()
  c:=updateHTTP();defer c.CloseIdleConnections()
- res,e:=updateGet(ctx,c,sums.URL);if e!=nil{return e}
- data,e:=limitedBody(res.Body,64<<10);res.Body.Close();if e!=nil{return e}
- want,e:=expectedHash(data,pkg.Name);if e!=nil{return e}
- if !validGitHubDigest(pkg.Digest)||pkg.Digest!="sha256:"+want{return errors.New("GitHub 摘要与 SHA256SUMS 不一致")}
- candidate:=runtimeCandidate{Version:target,Hash:want,Size:pkg.Size}
+ if !validGitHubDigest(pkg.Digest) { return errors.New("缺少 GitHub SHA256 摘要") }
+ candidate:=runtimeCandidate{Version:target,Hash:strings.TrimPrefix(pkg.Digest,"sha256:"),Size:pkg.Size}
  path,e:=runtimePath(dir,candidate);if e!=nil{return e}
  f,e:=os.CreateTemp(dir,".download-");if e!=nil{return errors.New("无法创建临时更新文件")}
  defer os.Remove(f.Name());defer f.Close()
- res,e=updateGet(ctx,c,pkg.URL);if e!=nil{return e};defer res.Body.Close()
- h:=sha256.New()
- n,e:=io.Copy(io.MultiWriter(f,h,&updateProgress{u:u}),io.LimitReader(res.Body,pkg.Size+1))
- if e!=nil{return errors.New("二进制下载失败")}
- if n!=pkg.Size||hex.EncodeToString(h.Sum(nil))!=want{return errors.New("二进制大小或 SHA256 不匹配")}
+
+ proxyCtx, stopProxy := context.WithTimeout(ctx, 30*time.Second)
+ e = u.downloadAssets(proxyCtx, c, f, pkg, sums, true)
+ stopProxy()
+ if e != nil {
+  if e = f.Truncate(0); e != nil { return e }
+  if _, e = f.Seek(0, io.SeekStart); e != nil { return e }
+  u.mu.Lock()
+  u.s.Bytes = 0
+  u.s.Message = "加速下载未成功，正在从 GitHub 直接下载"
+  u.mu.Unlock()
+  if e = u.downloadAssets(ctx, c, f, pkg, sums, false); e != nil { return e }
+ }
  if e=f.Chmod(0700);e!=nil{return e}
  if e=f.Sync();e!=nil{return e}
  if e=f.Close();e!=nil{return e}
@@ -284,4 +289,78 @@ func (a *App) updateAPI(w http.ResponseWriter,r *http.Request,p string,admin boo
  default: http.NotFound(w,r);return
  }
  reply(w,200,a.updates.snapshot(admin))
+}
+
+// Only validated release assets use the mirror. Release metadata stays on GitHub.
+func fetchAsset(ctx context.Context, client *http.Client, asset releaseAsset, proxy bool) (*http.Response, error) {
+	if !proxy {
+		return updateGet(ctx, client, asset.URL)
+	}
+	const prefix = "https://github.com/" + releaseRepo + "/releases/download/webdock-v"
+	if !strings.HasPrefix(asset.URL, prefix) {
+		return nil, errors.New("无效的更新资源地址")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://gh-proxy.org/"+asset.URL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "WebDock/"+currentVersion())
+	mirror := &http.Client{
+		Transport: client.Transport,
+		Timeout: client.Timeout,
+		CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			dest := next.URL
+			if len(via) >= 5 {
+				return errors.New("更新重定向次数过多")
+			}
+			if dest.Scheme == "https" && dest.User == nil &&
+				(dest.Host == "gh-proxy.org" || dest.Host == "gh-proxy.com") {
+				return nil
+			}
+			if updateURLAllowed(dest) && dest.Hostname() != "api.github.com" {
+				return nil
+			}
+			return errors.New("拒绝未知下载地址")
+		},
+	}
+	res, err := mirror.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, fmt.Errorf("加速下载 HTTP %d", res.StatusCode)
+	}
+	return res, nil
+}
+
+func (u *updater) downloadAssets(ctx context.Context, client *http.Client, file *os.File, pkg, sums releaseAsset, proxy bool) error {
+	list, err := fetchAsset(ctx, client, sums, proxy)
+	if err != nil {
+		return err
+	}
+	data, err := limitedBody(list.Body, 64<<10)
+	list.Body.Close()
+	if err != nil {
+		return err
+	}
+	want, err := expectedHash(data, pkg.Name)
+	if err != nil || pkg.Digest != "sha256:"+want {
+		return errors.New("GitHub 摘要与 SHA256SUMS 不一致")
+	}
+	res, err := fetchAsset(ctx, client, pkg, proxy)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	hash := sha256.New()
+	writer := io.MultiWriter(file, hash, &updateProgress{u:u})
+	size, err := io.Copy(writer, io.LimitReader(res.Body, pkg.Size+1))
+	if err != nil {
+		return errors.New("二进制下载失败")
+	}
+	if size != pkg.Size || hex.EncodeToString(hash.Sum(nil)) != want {
+		return errors.New("二进制大小或 SHA256 不匹配")
+	}
+	return nil
 }

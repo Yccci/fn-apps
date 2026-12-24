@@ -1,4 +1,4 @@
-# WebDock 网页工作台 · 0.4.0
+# WebDock 网页工作台 · 0.4.1
 
 fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、主题和 HEAD 检测。从 fnOS 桌面或应用中心点击 WebDock，在独立浏览器标签页打开（入口 type: url），仍通过 NAS 统一网关访问。应用内部通过 iframe 加载目标网页，不做反向代理。
 
@@ -12,7 +12,7 @@ fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、
 
 ## 应用内二进制更新（v0.2.1 起）
 
-首次需安装 v0.2.1 或更新的完整 FPK，以获得运行管理器。之后服务启动及页面打开时检查更新（15 秒内合并请求），另有手动检查，不进行周期检查。仅筛选 Yccci/fn-apps 的 webdock-v 正式 Release，比较数字版本并匹配架构。管理员确认后下载独立 Linux 二进制，要求 GitHub API 返回的 SHA256 摘要与 SHA256SUMS 一致，并验证文件大小、实际 SHA256 及 ELF 架构。仅允许固定 HTTPS GitHub 下载地址及受限重定向。
+首次需安装 v0.2.1 或更新的完整 FPK，以获得运行管理器。之后服务启动及页面打开时检查更新（15 秒内合并请求），另有手动检查，不进行周期检查。仅筛选 Yccci/fn-apps 的 webdock-v 正式 Release，比较数字版本并匹配架构。管理员确认后下载独立 Linux 二进制，要求 GitHub API 返回的 SHA256 摘要与 SHA256SUMS 一致，并验证文件大小、实际 SHA256 及 ELF 架构。版本信息和可信摘要直接读取 GitHub API。更新二进制和 SHA256SUMS 优先通过 gh-proxy.org 下载，允许跳转至 gh-proxy.com 和指定 GitHub 下载域名。加速请求共限时 30 秒，失败后清空临时文件并直连 GitHub 重试。
 
 FPK 自带的 webdock 以 supervisor 模式运行，保持安装目录中的文件不变；更新二进制与版本选择记录保存在 TRIM_PKGVAR/webdock/runtime（0700）。管理器验证候选文件、停止旧 worker、启动新版并验证 Unix Socket HTTP 健康接口、实际版本及 ABI 1。新版持续健康 3 秒后原子提交选择记录；启动失败则自动恢复上一可用版本。重启应用时继续使用比 FPK 基础版本更新且通过校验的运行版本，否则回到 FPK 版本。书签、桌面配置和壁纸所在的数据目录不替换；回滚仅回滚程序，不回滚用户数据，后续二进制更新必须保证数据格式向后兼容。
 
