@@ -4,6 +4,7 @@ import (
  "encoding/json"
  "net/http/httptest"
  "strings"
+ "strconv"
  "testing"
 )
 func TestDesktopValidation(t *testing.T){
@@ -39,4 +40,16 @@ func TestDefaultWebsiteIcons(t *testing.T) {
  if e:=validateDesktop(p);e!=nil{t.Fatal(e)}
  p.FaviconMode="invalid"
  if e:=validateDesktop(p);e==nil{t.Fatal("invalid favicon mode accepted")}
+}
+
+func TestLargeDesktopCapacity(t *testing.T) {
+ p:=defaultDesktop()
+ for i:=0;i<maxBookmarks;i++{id:=newID();p.Order=append(p.Order,id);p.Icons[id]=iconPref{Image:"https://example.com/icon.png"}}
+ for i:=0;i<maxDesktopTiles;i++{p.Tiles=append(p.Tiles,desktopTile{ID:"tile-"+strconv.Itoa(i),Kind:"bookmark",Ref:p.Order[i],X:0,Y:i*3,W:1,H:1})}
+ if e:=validateDesktop(p);e!=nil{t.Fatal("large layout rejected",e)}
+ p.Order=append(p.Order,newID())
+ if validateDesktop(p)==nil{t.Fatal("oversized order accepted")}
+ p.Order=p.Order[:maxBookmarks]
+ p.Tiles=append(p.Tiles,desktopTile{ID:"extra",Kind:"bookmark",Ref:p.Order[maxDesktopTiles],X:1,Y:0,W:1,H:1})
+ if validateDesktop(p)==nil{t.Fatal("oversized tile count accepted")}
 }
