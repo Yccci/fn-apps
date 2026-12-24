@@ -4,7 +4,7 @@ fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、
 
 ## 构建
 
-GitHub Actions 页面选择 Build WebDock FPK，支持手动构建、main 提交和 webdock-v* 标签。下载 AMD64 / ARM64 Artifacts，含 FPK 和 SHA256SUMS。标签必须与 manifest version 一致；标签构建成功后发布 Release。
+GitHub Actions 页面选择 Build WebDock FPK，支持手动构建、main 提交和 webdock-v* 标签。AMD64 / ARM64 均构建成功后，main 或版本标签构建自动读取 manifest version，创建或更新 [Release](https://github.com/Yccci/fn-apps/releases)，包含两份 FPK 和 SHA256SUMS。相同版本覆盖安装包但不移动已有 Tag，Release 说明记录本次构建的实际源码 commit；正式版本建议递增版本号。PR 仅构建测试，不发布。也可从 Actions 下载 Artifacts。
 
 本地需要 Go 1.22+ 和官方 fnpack：
     go test ./...
