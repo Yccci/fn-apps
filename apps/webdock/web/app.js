@@ -101,13 +101,13 @@ $('theme').onclick=()=>{document.documentElement.dataset.theme=darkTheme()?'ligh
 try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}
 syncThemeButton();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeButton);
 $('quick-open').onclick=showCommand;$('command-close').onclick=closeCommand;
-$('clear-search').onclick=()=>{$('search').value='';closeCommand();render();};
+$('clear-search').onclick=()=>{$('lookup').value='';$('search').value='';closeCommand();render();};
 $('dashboard').addEventListener('contextmenu',e=>{if(!e.target.closest('button,input,textarea,.desk-tile')&&!(typeof desktopEditing!=='undefined'&&desktopEditing)){e.preventDefault();showCommand();}});
 document.addEventListener('keydown',e=>{
  const typing=e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable=true]');
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]:not(#command-dialog)')){e.preventDefault();showCommand();return;}
  if(typing||document.querySelector('dialog[open]'))return;
- if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const input=$('dashboard').querySelector('.desk-search input');if(input)input.focus();else showCommand();}
+ if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const input=$('library').hidden ? $('dashboard').querySelector('.desk-search input') : $('lookup');if(input)input.focus();else showCommand();}
  if(e.altKey&&e.key.toLowerCase()==='e'){e.preventDefault();$('desktop-edit').click();}
 });
 applyLocalAppearance();
@@ -200,6 +200,8 @@ function showError(message) {
 function paintAction(node, label, key = label) {
   const paths = {
     'download':'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',
+    'folder':'M3 6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z',
+    'lines':'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
     'copy':'M9 9h12v12H9ZM15 6V3H3v12h3',
     'edit':'M4 16 17 3l4 4L8 20l-5 1ZM14 6l4 4',
     'trash':'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',

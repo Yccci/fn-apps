@@ -222,6 +222,17 @@ function renderDesktop(){
  $('quick-actions').hidden=desktopEditing;
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
  $('desktop-settings').disabled=desktopSaving||desktopReadOnly;$('desktop-edit').disabled=desktopReadOnly;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
+ const libraryVisible = preferLibrary && !desktopEditing;
+ dashboard.classList.toggle('library-mode',libraryVisible);
+ $('library').hidden = !libraryVisible;
+ $('view-switch').textContent = libraryVisible ? '自由桌面' : '书签库';
+ if (libraryVisible) {
+   grid.replaceChildren();
+   $('desktop-overflow').replaceChildren();
+   renderLibrary();
+   return;
+ }
+ $('library-items').replaceChildren();
  renderGroups();
  const q=$('search').value.trim().toLowerCase();
  if(q!==lastDeskQuery){lastDeskQuery=q;for(const key of pageStates.keys())if(key.startsWith('group:')||key==='overflow')pageStates.delete(key);}
@@ -581,3 +592,148 @@ $('shortcuts').addEventListener('click', e=>{
   const rect = e.currentTarget.getBoundingClientRect();
   if (e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) e.currentTarget.close();
 });
+
+let preferLibrary = true;
+let compactLibrary = false;
+let selectedFolder = '';
+let lookupTimer;
+try {
+  preferLibrary = localStorage.getItem('webdock-view') !== 'desktop';
+  compactLibrary = localStorage.getItem('webdock-density') === 'list';
+} catch {}
+function rememberView() {
+  try {
+    localStorage.setItem('webdock-view', preferLibrary ? 'library' : 'desktop');
+    localStorage.setItem('webdock-density', compactLibrary ? 'list' : 'cards');
+  } catch {}
+}
+$('view-switch').onclick = () => {
+  preferLibrary = !preferLibrary;
+  rememberView();
+  dashboard.scrollTop = 0;
+  renderDesktop();
+};
+$('library-import').onclick = () => $('import-edge').click();
+$('library-add').onclick = () => {
+  edit();
+  if (selectedFolder && selectedFolder !== '未分类') $('category').value = selectedFolder;
+};
+$('density').onclick = () => {
+  compactLibrary = !compactLibrary;
+  rememberView();
+  updateDensity();
+};
+function updateDensity() {
+  $('library-items').classList.toggle('compact',compactLibrary);
+  paintAction($('density'),'',compactLibrary ? '▦' : 'lines');
+  $('density').setAttribute('aria-pressed',String(compactLibrary));
+}
+paintAction($('library-add'),'添加书签','＋');
+paintAction($('library-import'),'导入收藏夹','download');
+paintAction($('search-glyph'),'','⌕');
+paintAction($('go-library'),'','↵');
+$('library-search').onsubmit = event => {
+  event.preventDefault();
+  runCommand($('lookup').value.trim());
+};
+$('lookup').oninput = () => {
+  clearTimeout(lookupTimer);
+  pageStates.set('library',0);
+  lookupTimer = setTimeout(()=>{
+    if (!$('library').hidden) renderLibrary();
+  },120);
+};
+$('filter-folders').oninput = renderFolders;
+function renderFolders() {
+  const counts = new Map();
+  for (const item of items) {
+    const key = categoryOf(item);
+    counts.set(key,(counts.get(key)||0)+1);
+  }
+  if (!counts.has(selectedFolder)) selectedFolder = '';
+  const filter = $('filter-folders').value.trim().toLowerCase();
+  const nav = $('folder-list');
+  const entries = [...counts.keys()].filter(key=>key.toLowerCase().includes(filter));
+  const fragment = document.createDocumentFragment();
+  function addFolder(key) {
+    const name = key || '所有书签';
+    const tab = button('',name,()=>{
+      selectedFolder = key;
+      $('lookup').value = '';
+      pageStates.set('library',0);
+      renderLibrary();
+      dashboard.scrollTop = 0;
+      $('folder-list').querySelector('[aria-current=true]')?.focus({preventScroll:true});
+    });
+    paintAction(tab,'',key ? 'folder' : '▦');
+    tab.append(el('span',name),el('small',String(key ? counts.get(key) : items.length)));
+    tab.setAttribute('aria-current',String(selectedFolder===key && !$('lookup').value.trim()));
+    fragment.append(tab);
+  }
+  addFolder('');
+  let limit = 80;
+  function more() {
+    const start = limit-80;
+    for (const key of entries.slice(start,limit)) addFolder(key);
+    if (entries.length > limit) {
+      const next = button('更多分类','更多分类',()=>{
+        next.remove();
+        limit += 80;
+        more();
+      });
+      fragment.append(next);
+    }
+    nav.append(fragment);
+  }
+  const offset = nav.scrollTop;
+  const horizontal = nav.scrollLeft;
+  nav.replaceChildren();
+  if (entries.indexOf(selectedFolder) >= 80) {
+    entries.splice(entries.indexOf(selectedFolder),1);
+    entries.unshift(selectedFolder);
+  }
+  more();
+  nav.scrollTop = offset;
+  nav.scrollLeft = horizontal;
+}
+function renderLibrary() {
+  renderFolders();
+  updateDensity();
+  const query = $('lookup').value.trim().toLowerCase();
+  const matching = orderedBookmarks(items.filter(b => query
+    ? [b.name,b.url,b.category].some(value=>value.toLowerCase().includes(query))
+    : !selectedFolder || categoryOf(b)===selectedFolder));
+  $('folder-title').textContent = query ? '搜索结果' : selectedFolder || '所有书签';
+  $('folder-count').textContent = String(matching.length);
+  const view = pageRows('library',matching,36);
+  const list = $('library-items');
+  list.replaceChildren();
+  for (const b of view.rows) {
+    const card = bookmarkNode(b,categoryOf(b));
+    const launch = card.querySelector('.desk-launch');
+    launch.querySelector('.desk-label')?.remove();
+    const detail = el('span','','link-info');
+    let host = b.url;
+    try {host = new URL(b.url).host;} catch {}
+    detail.append(el('strong',b.name),el('small',host));
+    if (!selectedFolder || query) detail.append(el('span',categoryOf(b),'link-folder'));
+    launch.append(detail);
+    list.append(card);
+  }
+  if (!matching.length) {
+    const empty = el('div','','library-empty');
+    empty.append(el('h2',query ? '没有匹配的书签' : '添加第一个书签'));
+    if (query) empty.append(button('清除搜索','清除搜索',()=>{
+      $('lookup').value='';
+      renderLibrary();
+    }));
+    else empty.append(button('导入 Edge 收藏夹','导入 Edge 收藏夹',()=>$('import-edge').click()));
+    list.append(empty);
+  }
+  const pager = $('library-pager');
+  pager.replaceChildren();
+  appendPager(pager,'library',matching.length,view,()=>{
+    renderLibrary();
+    dashboard.scrollTop=0;
+  });
+}

@@ -1,5 +1,5 @@
 appname=webdock
-version=0.7.0
+version=0.8.0
 source=thirdparty
 platform=x86
 display_name=WebDock 网页工作台
