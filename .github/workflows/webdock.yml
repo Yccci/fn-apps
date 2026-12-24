@@ -45,6 +45,7 @@ jobs:
           node --check web/app.js
           node --check web/desktop.js
           bash -n scripts/build.sh
+          bash scripts/test-runtime.sh
           for script in package/cmd/*; do bash -n "$script"; done
       - name: Install fnpack
         env:
@@ -58,12 +59,13 @@ jobs:
       - name: Package checksums
         run: |
           cd dist
-          sha256sum *.fpk > SHA256SUMS
+          sha256sum *.fpk *-linux-* > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: webdock-${{ matrix.arch }}
           path: |
             apps/webdock/dist/*.fpk
+            apps/webdock/dist/*-linux-*
             apps/webdock/dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
@@ -103,8 +105,11 @@ jobs:
             src="artifacts/webdock-$arch/$name"
             test -s "$src"
             cp "$src" release-assets/
+            binary="artifacts/webdock-$arch/webdock-$version-linux-$arch"
+            test -s "$binary"
+            cp "$binary" release-assets/
           done
-          (cd release-assets && sha256sum *.fpk > SHA256SUMS)
+          (cd release-assets && sha256sum *.fpk *-linux-* > SHA256SUMS)
           awk -v ver="$version" '$0 == "## " ver { active=1; next } /^## / && active { exit } active { print }' apps/webdock/CHANGELOG.md > version-notes.md
           if ! grep -q '[^[:space:]]' version-notes.md; then
             echo "Missing CHANGELOG.md section for version $version" >&2
@@ -118,7 +123,9 @@ jobs:
 
           - AMD64：Intel / AMD 设备
           - ARM64：ARM 设备
-          - SHA256SUMS：安装包校验文件
+          - .fpk：首次安装或升级 fnOS 应用入口及运行管理器
+          - linux-amd64 / linux-arm64：应用内二进制更新
+          - SHA256SUMS：全部安装包和二进制的 SHA256 校验文件
 
           本次构建源码：[\`$SOURCE_SHA\`](https://github.com/$GH_REPO/commit/$SOURCE_SHA)
 
@@ -127,8 +134,8 @@ jobs:
           当前为测试包，尚未完成 fnOS 真机兼容性及官方签名验证。
           EOF
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" release-assets/*.fpk release-assets/SHA256SUMS --clobber
+            gh release upload "$tag" release-assets/*.fpk release-assets/*-linux-* release-assets/SHA256SUMS --clobber
             gh release edit "$tag" --title "WebDock v$version" --notes-file release-notes.md
           else
-            gh release create "$tag" release-assets/*.fpk release-assets/SHA256SUMS --target "$SOURCE_SHA" --title "WebDock v$version" --notes-file release-notes.md
+            gh release create "$tag" release-assets/*.fpk release-assets/*-linux-* release-assets/SHA256SUMS --target "$SOURCE_SHA" --title "WebDock v$version" --notes-file release-notes.md
           fi
