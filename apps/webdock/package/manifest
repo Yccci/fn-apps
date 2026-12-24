@@ -1,9 +1,9 @@
 appname=webdock
-version=0.8.0
+version=0.8.1
 source=thirdparty
 platform=x86
 display_name=WebDock 网页工作台
-desc=沉浸式书签桌面、网页导航与网址可用性检测。
+desc=书签管理、网页导航与网址可用性检测。
 maintainer=Yccci
 maintainer_url=https://github.com/Yccci/fn-apps
 desktop_uidir=ui
