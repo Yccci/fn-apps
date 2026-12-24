@@ -42,8 +42,25 @@ async function api(path,method='GET',data){let opt={method,headers:{'X-WebDock-R
 function button(text,title,fn,cls=''){let b=document.createElement('button');b.type='button';b.textContent=text;b.title=title;b.setAttribute('aria-label',title);b.className=cls;b.onclick=fn;return b;}
 function el(tag,text='',cls=''){const x=document.createElement(tag);x.textContent=text;x.className=cls;return x;}
 function status(b){let r=results.get(b.id);if(!r)return '尚未检测';if(r.state==='checking')return '检测中…';if(r.state==='reachable'||r.state==='http_error')return `HTTP ${r.code} · ${r.ms}ms · ${r.frame==='restricted'?'存在嵌入策略':'iframe 未确认'}`;return r.state==='blocked'?'策略禁止探测':r.state==='failed'?'连接失败 / 超时':'检测未完成';}
-function render(){const q=$('search').value.toLowerCase(), filtered=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));$('list').replaceChildren();$('cards').replaceChildren();let groups=new Map();for(const b of filtered){let g=b.category||'未分类';if(!groups.has(g))groups.set(g,[]);groups.get(g).push(b);}let groupIndex=0;for(const [g,rows] of groups){const body=groupSection(g,rows.length,Boolean(q),++groupIndex);for(const b of rows){let r=results.get(b.id), c=r?.state==='reachable'?'good':r&&r.state!=='checking'?'bad':'';let row=el('div','','item'+(current===b.url?' active':''));row.append(el('span','','dot '+c),button(b.name,'打开 '+b.name,()=>open(b.url),'open'),button('⋯','编辑 '+b.name,()=>edit(b),'mini'));body.append(row);let card=el('article','','card');card.append(el('h3',b.name),el('p',b.url),el('p',status(b),'result '+c));let actions=el('div','','actions');actions.append(button('打开','打开网页',()=>open(b.url)),button('检测','检测网址',()=>check(b)),button('编辑','编辑书签',()=>edit(b)),button('删除','删除书签',()=>remove(b)));card.append(actions);$('cards').append(card);}}if(!filtered.length)$('cards').append(el('p',items.length?'没有匹配的书签':'还没有书签，点击左侧 ＋ 添加。'));$('total').textContent=items.length;$('online').textContent=items.filter(b=>results.get(b.id)?.state==='reachable').length;$('issues').textContent=items.filter(b=>{let r=results.get(b.id);return r&&r.state!=='checking'&&(r.state!=='reachable'||r.frame==='restricted')}).length;}
-async function load(){items=await api('bookmarks');render()}
+function render(){
+ const q=$('search').value.toLowerCase();
+ let filtered=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
+ if(typeof orderedBookmarks==='function')filtered=orderedBookmarks(filtered);
+ $('list').replaceChildren();let groups=new Map();
+ for(const b of filtered){const g=b.category||'未分类';if(!groups.has(g))groups.set(g,[]);groups.get(g).push(b);}
+ let groupIndex=0;
+ for(const [g,rows] of groups){
+  const body=groupSection(g,rows.length,Boolean(q),++groupIndex);
+  for(const b of rows){
+   const r=results.get(b.id),c=r?.state==='reachable'?'good':r&&r.state!=='checking'?'bad':'';
+   const row=el('div','','item'+(current===b.url?' active':''));
+   row.append(el('span','','dot '+c),button(b.name,'打开 '+b.name,()=>typeof activateBookmark==='function'?activateBookmark(b):open(b.url),'open'),button('⋯','编辑 '+b.name,()=>edit(b),'mini'));body.append(row);
+  }
+ }
+ if(typeof renderDesktop==='function')renderDesktop();
+}
+let bookmarksLoaded=false;
+async function load(){items=await api('bookmarks');bookmarksLoaded=true;render()}
 function open(raw){try{let u=urlOf(raw);if(new URL(u).origin===location.origin)throw Error('安全限制：不在 iframe 中加载当前 fnOS 同源地址，请使用外部打开。');current=u;$('address').value=u;if(location.protocol==='https:'&&new URL(u).protocol==='http:'){note('HTTPS 页面可能阻止 HTTP iframe，请在新标签页打开或为服务配置 HTTPS。');}else{note('正在请求网页；浏览器不会可靠报告跨域 iframe 加载失败。若空白，请使用 ↗ 外部打开。');}$('dashboard').hidden=true;$('viewer').hidden=false;$('viewer').src=u;render()}catch(e){note(e.message)}}
 function home(){$('viewer').removeAttribute('src');$('viewer').hidden=true;$('dashboard').hidden=false;current='';note('');render()}
 function edit(b=null){editing=b?.id||'';$('editTitle').textContent=b?'编辑书签':'新建书签';$('name').value=b?.name||'';$('url').value=b?.url||'';$('category').value=b?.category||'';$('editor').showModal();}
@@ -51,7 +68,7 @@ async function remove(b){if(!confirm('删除书签「'+b.name+'」？'))return;t
 async function check(b){if(results.get(b.id)?.state==='checking')return;results.set(b.id,{state:'checking'});render();try{let r=await api('check','POST',{url:b.url});if(items.find(x=>x.id===b.id)?.url===b.url)results.set(b.id,r);}catch(e){results.set(b.id,{state:'failed'});note('检测失败：'+e.message)}render()}
 $('all').onclick=async()=>{if(busy)return;busy=true;$('all').disabled=true;let batch=[...items];for(let i=0;i<batch.length;i++){$('summary').textContent=`检测 ${i+1} / ${batch.length}`;await check(batch[i]);await new Promise(r=>setTimeout(r,320))}$('summary').textContent=`检测完成 · ${batch.length} 条`;$('all').disabled=false;busy=false};
 $('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);alert(e.message)}};
-$('navigate').onsubmit=e=>{e.preventDefault();open($('address').value)};$('home').onclick=home;$('reload').onclick=()=>{if(current)open(current)};$('external').onclick=()=>{try{window.open(urlOf($('address').value),'_blank','noopener,noreferrer')}catch(e){note(e.message)}};$('save').onclick=()=>{try{let u=urlOf($('address').value);edit();$('url').value=u;$('name').value=new URL(u).hostname}catch(e){note(e.message)}};$('add').onclick=()=>edit();$('cancel').onclick=()=>$('editor').close();$('search').oninput=render;$('theme').onclick=()=>{let dark=document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'light':'dark';try{localStorage.setItem('webdock-theme',document.documentElement.dataset.theme)}catch{}};try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}load().catch(e=>note('无法读取书签：'+e.message));
+$('navigate').onsubmit=e=>{e.preventDefault();open($('address').value)};$('home').onclick=home;$('reload').onclick=()=>{if(current)open(current)};$('external').onclick=()=>{try{window.open(urlOf($('address').value),'_blank','noopener,noreferrer')}catch(e){note(e.message)}};$('save').onclick=()=>{try{let u=urlOf($('address').value);edit();$('url').value=u;$('name').value=new URL(u).hostname}catch(e){note(e.message)}};$('add').onclick=()=>edit();$('cancel').onclick=()=>$('editor').close();$('search').oninput=render;$('theme').onclick=()=>{let dark=document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=dark?'light':'dark';try{localStorage.setItem('webdock-theme',document.documentElement.dataset.theme)}catch{}};try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}const initialBookmarks=load().catch(e=>note('无法读取书签：'+e.message));
 
 let updateTimer=null, updateBusy=false;
 function showUpdate(s){
