@@ -52,3 +52,84 @@ html[data-theme=light] .desk-tile{background:color-mix(in srgb,#f5f9ff var(--des
 @media(max-width:1000px){#desktop-grid{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:112px}.desk-tile{grid-column:auto/span min(var(--w),3);grid-row:auto/span var(--h)}}
 @media(max-width:570px){#desktop-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.desk-tile{grid-column:auto/span min(var(--w),2)}.desktop-content{padding:14px}.desktop-top{margin-bottom:15px}.desktop-toolbar button{font-size:11px;padding:6px}.desk-tile{padding:10px}.desk-range-grid{grid-template-columns:1fr}.desk-more{opacity:1}}
 @media(pointer:coarse){.desk-more{opacity:1}}
+
+
+/* WebDock 0.3: immersive desktop, no fixed header, sidebar or footer.
+   Native text editing remains selectable; iframe documents are independent. */
+html,body{width:100%;height:100%;margin:0;overflow:hidden}
+body,button,svg,img{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+input,textarea,[contenteditable="true"],[contenteditable="plaintext-only"]{-webkit-user-select:text;user-select:text}
+.desktop-icon img,#desktop-wallpaper{-webkit-user-drag:none;pointer-events:none}
+#immersive-main{position:relative;width:100%;height:100%;min-width:0;min-height:0;display:flex;overflow:hidden}
+#dashboard.desktop-home{width:100%;max-width:none;height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin}
+#desktop-wallpaper,.desktop-shade{position:fixed;inset:0}
+.desktop-content{width:min(100%,1200px);margin:0 auto;padding:clamp(34px,7vh,100px) clamp(18px,5vw,64px) 100px;min-height:100%;display:flex;flex-direction:column;justify-content:center}
+#desktop-grid{width:100%;align-content:start;grid-auto-rows:112px}
+.desktop-home.desk-editing .desktop-content{justify-content:flex-start;padding-bottom:130px}
+.desktop-home.desk-centered:not(.desk-editing) #desktop-grid .desk-tile{grid-column:auto/span min(var(--w),6);grid-row:auto/span var(--h)}
+.desk-tile{transition:background .18s ease,box-shadow .18s ease}
+.desktop-home:not(.desk-editing) .tile-clock,.desktop-home:not(.desk-editing) .tile-search{background:transparent;border-color:transparent;box-shadow:none;backdrop-filter:none;color:#fff}
+.desktop-home:not(.desk-editing) .tile-clock .tile-head,.desktop-home:not(.desk-editing) .tile-search .tile-head{display:none}
+.tile-clock{align-items:center;justify-content:center}
+.desktop-home:not(.desk-editing) .desk-clock{font-size:clamp(30px,6.6vw,68px);line-height:1.05;font-weight:300;letter-spacing:-2px;margin:0;text-shadow:0 2px 18px #0005}
+.desktop-home:not(.desk-editing) .desk-date{font-size:12px;opacity:.92;margin-top:7px;text-shadow:0 1px 10px #0006}
+.desk-search{width:100%;max-width:520px;margin:auto;gap:8px}
+.desktop-home:not(.desk-editing) .desk-search input{padding:13px 17px;background:#f6f8f4e8;color:#283e4c;border-color:#ffffff66;box-shadow:0 8px 24px #0b1f3020}
+.desktop-home:not(.desk-editing) .desk-search input::placeholder{color:#647889;opacity:1}
+.desktop-home:not(.desk-editing) .desk-search .desk-action{background:#ffffffd9;color:#2c4656;padding:9px 12px;border-radius:50%;font-size:16px}
+.desk-launch{transition:transform .16s ease,background .16s ease}
+.desk-launch:hover{transform:translateY(-2px)}
+.desk-launch:active{transform:scale(.96)}
+.desk-group-toggle{background:transparent;color:inherit;border:0;padding:0 5px;font-size:16px;line-height:1;min-width:24px;flex:none}
+.desk-group-collapsed{align-self:start;min-height:44px;padding-block:10px}
+.desk-group-collapsed .tile-head{margin-bottom:0}
+.desktop-editbar,.viewer-controls,.quick-open{position:fixed;z-index:20}
+.quick-open{bottom:max(18px,env(safe-area-inset-bottom));right:max(18px,env(safe-area-inset-right));display:grid;place-items:center;width:48px;height:48px;padding:0;border-radius:17px;background:#152b3eb0;color:#fff;border:1px solid #ffffff30;backdrop-filter:blur(18px);box-shadow:0 6px 24px #101b3526;transition:transform .18s ease,background .18s ease}
+.quick-open:hover{background:#203c53e6;transform:translateY(-2px)}
+.quick-open .update-dot{position:absolute;top:6px;right:6px;border:1px solid #fff}
+.desktop-editbar{bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px);padding:7px;border-radius:19px;border:1px solid #ffffff33;background:#14283bef;box-shadow:0 10px 40px #0a15294d;backdrop-filter:blur(18px)}
+.desktop-editbar button{font-size:12px;padding:9px 12px;background:#ffffff12;color:#fff;border:1px solid transparent}
+.desktop-editbar button:hover{background:#ffffff28}
+.desktop-editbar button.primary{background:#e5f0f6;color:#1f394b}
+#viewer{width:100%;height:100%;flex:1;min-height:0;border:0}
+.viewer-controls{bottom:max(0px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:3px;padding:0 8px 5px;max-width:100%}
+#dock-handle{order:2;display:grid;place-items:center;width:70px;height:15px;padding:0;background:#14283d9c;border:0;border-radius:10px;backdrop-filter:blur(8px)}
+#dock-handle span{height:3px;width:34px;border-radius:3px;background:#fff9}
+#dock-handle:hover span{background:#fff}
+#viewer-dock{display:flex;align-items:center;justify-content:center;gap:3px;padding:5px;border:1px solid #ffffff30;background:#101d2cf2;color:#fff;border-radius:20px;backdrop-filter:blur(16px);box-shadow:0 8px 30px #08152360;animation:dock-in .15s ease-out}
+#viewer-dock button{font-size:21px;line-height:1;width:42px;height:40px;padding:0;display:grid;place-items:center;background:transparent;color:#fff;border:0;border-radius:12px}
+#viewer-dock button:hover{background:#ffffff20}
+#viewer-dock button:disabled{opacity:.35;cursor:default}
+@keyframes dock-in{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+#notice{position:fixed;top:max(14px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:25;max-width:min(90vw,680px);width:max-content;background:#112536e8;color:white;padding:10px 15px;border-radius:12px;box-shadow:0 6px 20px #0003;pointer-events:none;font-size:12px;overflow-wrap:anywhere}
+#notice:empty{display:none}
+.command-dialog{width:min(560px,94vw);max-height:min(80dvh,720px);padding:18px;border-radius:22px;overflow:auto}
+.command-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.command-heading h2{font-size:17px;margin:0}
+#command-close{font-size:18px;padding:1px 9px}
+#command-dialog #navigate{display:flex;gap:8px;flex-wrap:nowrap}
+#command-dialog #navigate #address{width:0;flex:1 1 0;min-width:0}
+#command-dialog #navigate button{flex:none}
+.command-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:14px}
+.command-actions button{text-align:left;padding:10px;font-size:12px;min-width:0;white-space:normal}
+.command-update{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.command-update small{margin-left:auto;font-size:10px}
+.command-dialog #summary,.command-keyhint{color:var(--muted);font-size:11px;margin:10px 0}
+.command-subhead{font-size:11px;font-weight:600;color:var(--muted);margin:14px 0 6px}
+.command-results{display:flex;flex-direction:column;gap:3px;max-height:32vh;overflow:auto}
+.command-row{display:flex;align-items:center;gap:5px}
+.command-bookmark{display:flex;flex-direction:column;align-items:flex-start;flex:1;min-width:0;text-align:left;border:0;background:none;padding:8px 10px}
+.command-name,.command-url{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.command-more{padding:6px 9px;flex:none}.command-empty{color:var(--muted);font-size:12px}
+.no-motion *, .no-motion *::before,.no-motion *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media(max-width:1000px){.desktop-home.desk-centered:not(.desk-editing) #desktop-grid .desk-tile{grid-column:auto/span min(var(--w),3)}}
+@media(max-width:570px){
+ .desktop-content{justify-content:flex-start;padding:24px 14px 90px}
+ .desktop-home.desk-centered:not(.desk-editing) #desktop-grid .desk-tile{grid-column:auto/span min(var(--w),2)}
+ .desktop-home:not(.desk-editing) .desk-clock{font-size:44px}
+ .desktop-editbar{gap:3px;padding:5px}
+ .desktop-editbar button{padding:8px;font-size:11px}
+ #viewer-dock button{width:39px;height:38px}
+ .quick-open{width:43px;height:43px;bottom:14px;right:14px}
+}
