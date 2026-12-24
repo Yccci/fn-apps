@@ -1,4 +1,4 @@
-# WebDock 网页工作台 · 0.2.0
+# WebDock 网页工作台 · 0.2.1
 
 fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、主题和 HEAD 检测。从 fnOS 桌面或应用中心点击 WebDock，在独立浏览器标签页打开（入口 type: url），仍通过 NAS 统一网关访问。应用内部通过 iframe 加载目标网页，不做反向代理。
 
@@ -10,13 +10,19 @@ fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、
 
 支持预设渐变、纯色、HTTPS 图片、本地 PNG/JPEG 壁纸（2 MB 内），遮罩、模糊、卡片不透明度、圆角、图标大小、间距、名称/状态开关。书签选项支持自定义图标（HTTPS 或 PNG/JPEG 128 KB 内）及 iframe/新标签页打开。可选站点 favicon 默认关闭，启用后由浏览器直接请求。远程图片不会由 NAS 后端代理。布局配置与书签分开按 UID 原子保存，上传图片最大 4096×4096，布局 JSON 最大 6 MiB；同账号跨设备读取保存的配置。原书签数据不迁移、不覆盖。
 
-## 更新检测
+## 应用内二进制更新（v0.2.1 起）
 
-服务启动和页面打开时各触发一次检查（15 秒内合并请求），另有手动检查，不进行周期检查。仅筛选 Yccci/fn-apps 的 webdock-v 正式 Release，比较数字版本，匹配运行架构。管理员可下载临时 FPK 并校验 SHA256SUMS 及 GitHub 提供的摘要（如存在），校验结束清理文件。当前未确认公开、可保留数据的 fnOS 自升级接口，因此不执行安装、不提权、不提供手动安装回退。校验不等于官方签名认证。
+首次需安装 v0.2.1 或更新的完整 FPK，以获得运行管理器。之后服务启动及页面打开时检查更新（15 秒内合并请求），另有手动检查，不进行周期检查。仅筛选 Yccci/fn-apps 的 webdock-v 正式 Release，比较数字版本并匹配架构。管理员确认后下载独立 Linux 二进制，要求 GitHub API 返回的 SHA256 摘要与 SHA256SUMS 一致，并验证文件大小、实际 SHA256 及 ELF 架构。仅允许固定 HTTPS GitHub 下载地址及受限重定向。
+
+FPK 自带的 webdock 以 supervisor 模式运行，保持安装目录中的文件不变；更新二进制与版本选择记录保存在 TRIM_PKGVAR/webdock/runtime（0700）。管理器验证候选文件、停止旧 worker、启动新版并验证 Unix Socket HTTP 健康接口、实际版本及 ABI 1。新版持续健康 3 秒后原子提交选择记录；启动失败则自动恢复上一可用版本。重启应用时继续使用比 FPK 基础版本更新且通过校验的运行版本，否则回到 FPK 版本。书签、桌面配置和壁纸所在的数据目录不替换；回滚仅回滚程序，不回滚用户数据，后续二进制更新必须保证数据格式向后兼容。
+
+fnOS 应用中心显示的是 FPK 安装版本，WebDock 内显示实际运行版本。涉及应用入口、权限、生命周期、管理器 ABI 变更时必须升级完整 FPK，不可通过普通二进制更新实现。若运行目录所在文件系统禁止执行，更新会失败并回滚，不提供手动安装回退。
+
+更新信任边界是 GitHub 仓库发布权限、HTTPS 与 GitHub 提供的摘要；目前没有配置独立签名密钥，不是独立数字签名或 fnOS 官方签名认证。请保护仓库发布权限。CI 使用真实 Linux 进程进行成功切换、失败回滚、重启后版本保持及书签文件保留测试；fnOS 真机仍需验证。
 
 ## 构建
 
-GitHub Actions 页面选择 Build WebDock FPK，支持手动构建、main 提交和 webdock-v* 标签。AMD64 / ARM64 均构建成功后，main 或版本标签构建自动读取 manifest version，创建或更新 [Release](https://github.com/Yccci/fn-apps/releases)，包含两份 FPK 和 SHA256SUMS。相同版本覆盖安装包但不移动已有 Tag，Release 说明从 [CHANGELOG.md](CHANGELOG.md) 中提取与 Manifest 版本号一致的章节，并记录本次构建的实际源码 commit。每次功能变更须同步更新该版本的日志，缺少日志时构建测试失败；正式版本建议递增版本号。PR 仅构建测试，不发布。也可从 Actions 下载 Artifacts。
+GitHub Actions 页面选择 Build WebDock FPK，支持手动构建、main 提交和 webdock-v* 标签。AMD64 / ARM64 均构建成功后，main 或版本标签构建自动读取 manifest version，创建或更新 [Release](https://github.com/Yccci/fn-apps/releases)，包含两份 FPK、两份独立 Linux 二进制和 SHA256SUMS。相同版本覆盖安装包但不移动已有 Tag，Release 说明从 [CHANGELOG.md](CHANGELOG.md) 中提取与 Manifest 版本号一致的章节，并记录本次构建的实际源码 commit。每次功能变更须同步更新该版本的日志，缺少日志时构建测试失败；正式版本建议递增版本号。PR 仅构建测试，不发布。也可从 Actions 下载 Artifacts。
 
 本地需要 Go 1.22+ 和官方 fnpack：
     go test ./...
