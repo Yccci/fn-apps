@@ -1,5 +1,5 @@
 'use strict';
-const base='/app/webdock', $=id=>document.getElementById(id);let items=[], results=new Map(), current='', editing='', busy=false;
+const base='/app/webdock', $=id=>document.getElementById(id);let items=[], results=new Map(), editing='', busy=false;
 const collapsedGroups = new Set();
 try{const v=JSON.parse(localStorage.getItem('webdock-collapsed-groups')||'[]');if(Array.isArray(v))for(const x of v)if(typeof x==='string')collapsedGroups.add(x);}catch{}
 let noticeTimer=null;
@@ -8,229 +8,32 @@ function urlOf(raw){let t=raw.trim();if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(t))t='h
 async function api(path,method='GET',data){let opt={method,headers:{'X-WebDock-Request':'1'},credentials:'same-origin'};if(data!==undefined){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(data);}let r=await fetch(base+'/api/'+path,opt);if(!r.ok){let e;try{e=(await r.json()).error}catch{}throw Error(e||'HTTP '+r.status)}return r.json();}
 function button(text,title,fn,cls=''){let b=document.createElement('button');b.type='button';paintAction(b,text);b.title=title;b.setAttribute('aria-label',title);b.className=cls;b.onclick=fn;return b;}
 function el(tag,text='',cls=''){const x=document.createElement(tag);x.textContent=text;x.className=cls;return x;}
-function status(b){let r=results.get(b.id);if(!r)return '尚未检测';if(r.state==='checking')return '检测中…';if(r.state==='reachable'||r.state==='http_error')return `HTTP ${r.code} · ${r.ms}ms · ${r.frame==='restricted'?'存在嵌入策略':'iframe 未确认'}`;return r.state==='blocked'?'策略禁止探测':r.state==='failed'?'连接失败 / 超时':'检测未完成';}
+function status(b){let r=results.get(b.id);if(!r)return '尚未检测';if(r.state==='checking')return '检测中…';if(r.state==='reachable'||r.state==='http_error')return `HTTP ${r.code} · ${r.ms}ms`;return r.state==='blocked'?'策略禁止探测':r.state==='failed'?'连接失败 / 超时':'检测未完成';}
 function render(){
  refreshHealth();
  if(typeof renderDesktop==='function')renderDesktop();
  if($('command-dialog').open)renderCommand();
- renderDock();
 }
 let bookmarksLoaded=false;
 async function load(){items=await api('bookmarks');bookmarksLoaded=true;render()}
-// BEGIN APP WINDOW MODEL (also tested in Node, no DOM dependency).
-class WebAppWindows {
- constructor(limit=12){this.limit=limit;this.apps=[];this.activeId=null;this.recent=[];this.sequence=0;}
- get active(){return this.get(this.activeId);}
- get(id){return this.apps.find(app=>app.id===id)||null;}
- open(url,title,bookmarkId=''){
-  let app=this.apps.find(x=>x.url===url);
-  if(app){if(bookmarkId){app.bookmarkId=bookmarkId;app.title=title;}this.activate(app.id);return {app,created:false};}
-  if(this.apps.length>=this.limit)return null;
-  app={id:'app-'+(++this.sequence),url,title,bookmarkId,maximized:false,minimized:false};
-  this.apps.push(app);this.activate(app.id);return {app,created:true};
- }
- activate(id){
-  const app=this.get(id);if(!app)return false;
-  this.activeId=id;app.minimized=false;this.recent=[id,...this.recent.filter(x=>x!==id)];return true;
- }
- minimize(id){
-  const app=this.get(id);if(!app)return false;
-  app.minimized=true;if(this.activeId===id)this.activeId=null;return true;
- }
- minimizeAll(){for(const app of this.apps)app.minimized=true;this.activeId=null;}
- toggleMax(id){const app=this.get(id);if(!app)return false;this.activate(id);app.maximized=!app.maximized;return true;}
- previous(){return this.recent.map(id=>this.get(id)).find(app=>app&&app.id!==this.activeId)||null;}
- close(id){
-  const app=this.get(id);if(!app)return null;
-  this.apps=this.apps.filter(x=>x!==app);this.recent=this.recent.filter(x=>x!==id);
-  if(this.activeId===id){
-   this.activeId=null;
-   const next=this.recent.map(x=>this.get(x)).find(x=>x&&!x.minimized);
-   if(next)this.activate(next.id);
-  }
-  return app;
- }
-}
-// END APP WINDOW MODEL
-const appWindows=new WebAppWindows();
-let dockTimer=null,dockMode='auto',motionEnabled=true,centeredDesktop=false,menuAppId=null;
-try{dockMode=localStorage.getItem('webdock-dock-mode')==='always'?'always':'auto';motionEnabled=localStorage.getItem('webdock-motion')!=='0';centeredDesktop=localStorage.getItem('webdock-centered')==='1';}catch{}
-function layoutBusy(){return typeof desktopEditing!=='undefined'&&desktopEditing;}
+let motionEnabled=true,centeredDesktop=false;
+try{motionEnabled=localStorage.getItem('webdock-motion')!=='0';centeredDesktop=localStorage.getItem('webdock-centered')==='1';}catch{}
 function applyLocalAppearance(){
  document.documentElement.classList.toggle('no-motion',!motionEnabled);
  $('dashboard').classList.toggle('desk-centered',centeredDesktop);
- if(current&&dockMode==='always')showDock();else hideDock(true);
 }
-function showDock(){
- if(!appWindows.active||layoutBusy())return;
- $('viewer-dock').hidden=false;$('dock-handle').setAttribute('aria-expanded','true');clearTimeout(dockTimer);
- if(dockMode==='auto')dockTimer=setTimeout(hideDock,3000);
-}
-function hideDock(force=false){
- clearTimeout(dockTimer);
- if(!force&&appWindows.active&&(dockMode==='always'||$('viewer-controls').matches(':hover')||$('viewer-controls').contains(document.activeElement)))return;
- $('viewer-dock').hidden=true;$('dock-handle').setAttribute('aria-expanded','false');
-}
-function syncDockVisibility(){
- const visible=appWindows.apps.length>0&&!layoutBusy();
- $('viewer-controls').hidden=!visible;
- $('immersive-main').classList.toggle('has-app-dock',visible);
- if(!visible||!appWindows.active)hideDock(true);
-}
-function appBookmark(app){
- return items.find(b=>b.id===app.bookmarkId&&b.url===app.url)||items.find(b=>b.url===app.url);
-}
-function appTitle(app){return appBookmark(app)?.name||app.title;}
-function appIconSource(app){
- const bookmark=appBookmark(app);
- if(typeof desktop==='undefined')return '';
- const custom=bookmark&&desktop.icons[bookmark.id]?.image;
- if(custom)return custom;
- if(desktop.favicons){try{return new URL('/favicon.ico',app.url).href;}catch{}}
- return '';
-}
-function dockIcon(app){
- const icon=el('span','','dock-site-icon');
- const initials=el('span',Array.from(appTitle(app).trim()).slice(0,2).join('').toUpperCase()||'W');
- icon.append(initials);
- const src=appIconSource(app);
- if(src){
-  const img=document.createElement('img');img.alt='';img.referrerPolicy='no-referrer';img.draggable=false;
-  img.onload=()=>{initials.hidden=true;icon.classList.add('loaded');};
-  img.onerror=()=>{img.remove();initials.hidden=false;};
-  img.src=src;icon.append(img);
- }
- return icon;
-}
-function renderDock(){
- for(const app of appWindows.apps){
-  const title=appTitle(app);
-  if(!app.dockButton){
-   const btn=button('',title,()=>activateApp(app.id),'dock-app-button');
-   btn.ondblclick=e=>{e.preventDefault();toggleAppMax(app.id);};
-   btn.oncontextmenu=e=>{e.preventDefault();openAppMenu(app.id);};
-   btn.onkeydown=e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openAppMenu(app.id);}};
-   // A long touch opens the same menu without loading or switching the app.
-   let hold=null,longPressed=false;
-   btn.addEventListener('pointerdown',e=>{
-    if(e.pointerType!=='touch')return;
-    longPressed=false;hold=setTimeout(()=>{longPressed=true;openAppMenu(app.id);},550);
-   });
-   for(const event of ['pointerup','pointercancel','pointerleave'])btn.addEventListener(event,()=>clearTimeout(hold));
-   btn.addEventListener('click',e=>{if(longPressed){longPressed=false;e.preventDefault();e.stopImmediatePropagation();}},true);
-   app.dockButton=btn;$('dock-apps').append(btn);
-  }
-  const btn=app.dockButton,active=appWindows.activeId===app.id;
-  const state=active?(app.maximized?'最大化':'当前应用'):app.minimized?'已最小化':'后台运行';
-  btn.title=title+' · '+state;
-  btn.setAttribute('aria-label',title+'，'+state);btn.setAttribute('aria-pressed',String(active));
-  btn.classList.toggle('is-active',active);btn.classList.toggle('is-minimized',app.minimized&&!active);
-  const signature=title+'\x00'+appIconSource(app);
-  if(app.iconSignature!==signature){
-   app.iconSignature=signature;btn.replaceChildren(dockIcon(app),el('span',title,'dock-name'),el('span','','dock-indicator'));
-  }
-  if(app.titleNode)app.titleNode.textContent=title;
- }
-}
-function windowAction(label,symbol,fn,cls=''){
- const btn=button('',label,fn,'app-window-action '+cls);paintAction(btn,'',symbol);return btn;
-}
-function createAppWindow(app){
- const panel=el('article','','app-window');
- panel.hidden=true;panel.setAttribute('aria-label',app.title);
- const bar=el('div','','app-window-bar'),heading=el('div','','app-window-heading');
- const title=el('strong',app.title,'app-window-title');app.titleNode=title;
- heading.append(title,el('small',new URL(app.url).host,'app-window-host'));
- const tools=el('div','','app-window-tools');
- const min=windowAction('最小化','minimize',()=>minimizeApp(app.id));
- const max=windowAction('最大化','maximize',()=>toggleAppMax(app.id));app.maxButton=max;
- const menu=windowAction('网页操作','⋯',()=>openAppMenu(app.id));
- const close=windowAction('关闭','×',()=>closeApp(app.id),'app-close');
- tools.append(menu,min,max,close);bar.append(heading,tools);
- bar.ondblclick=e=>{if(!e.target.closest('button'))toggleAppMax(app.id);};
- const frame=document.createElement('iframe');
- frame.className='app-frame';frame.title=app.title;
- frame.setAttribute('sandbox','allow-scripts allow-forms');
- frame.referrerPolicy='no-referrer';frame.src=app.url;
- panel.append(bar,frame);app.panel=panel;app.frame=frame;
- $('app-workspace').append(panel);
-}
-function syncViewer(){
- const active=appWindows.active;
- current=active?.url||'';
- $('dashboard').hidden=Boolean(active?.maximized);
- $('quick-actions').hidden=Boolean(active)||layoutBusy();
- $('app-workspace').hidden=!active;
- for(const app of appWindows.apps){
-  const visible=app===active;
-  app.panel.hidden=!visible;
-  app.panel.classList.toggle('is-maximized',app.maximized);
-  const label=app.maximized?'还原窗口':'最大化';
-  app.maxButton.title=label;app.maxButton.setAttribute('aria-label',label);
-  paintAction(app.maxButton,'',app.maximized?'restore':'maximize');
- }
- $('back').disabled=!appWindows.previous();
- $('dock-handle').hidden=!active;
- syncDockVisibility();renderDock();
- if(active&&dockMode==='always')showDock();else if(!active)hideDock(true);
-}
-function activateApp(id){
- if(layoutBusy()){note('请先保存或取消桌面布局编辑');return;}
- if(appWindows.activate(id)){closeCommand();syncViewer();render();}
-}
-function minimizeApp(id){if(appWindows.minimize(id)){syncViewer();render();}}
-function toggleAppMax(id){
- if(layoutBusy()){note('请先保存或取消桌面布局编辑');return;}
- if(appWindows.toggleMax(id)){syncViewer();render();}
-}
-function closeApp(id){
- const app=appWindows.close(id);if(!app)return;
- app.panel.remove();app.dockButton?.remove();syncViewer();render();
-}
-function reloadApp(id){const app=appWindows.get(id);if(app)app.frame.src=app.url;}
-function saveApp(app){
- if(!app)return;
- edit();$('url').value=app.url;$('name').value=appTitle(app).slice(0,80);
-}
-function openAppMenu(id){
- const app=appWindows.get(id);if(!app||layoutBusy())return;
- const dialog=$('app-menu'),list=$('app-menu-actions');
- if(dialog.open)dialog.close();
- menuAppId=id;$('app-menu-title').textContent=appTitle(app);list.replaceChildren();
- function action(label,symbol,fn,cls=''){
-  const btn=button(label,label,()=>{dialog.close();fn();},'app-menu-action '+cls);paintAction(btn,label,symbol);list.append(btn);
- }
- action('切换到该应用','⌂',()=>activateApp(id));
- action('最小化','minimize',()=>minimizeApp(id));
- action(app.maximized?'还原窗口':'最大化',app.maximized?'restore':'maximize',()=>toggleAppMax(id));
- action('刷新网页','↻',()=>reloadApp(id));
- action('收藏网址','☆',()=>saveApp(app));
- action('在新标签页打开','↗',()=>window.open(app.url,'_blank','noopener,noreferrer'));
- action('关闭其他应用','×',async()=>{
-  if(!await askUser('关闭其他已打开的网站？未保存的网页内容可能丢失。'))return;
-  activateApp(id);for(const other of [...appWindows.apps])if(other.id!==id)closeApp(other.id);
- });
- action('关闭应用','×',()=>closeApp(id),'app-menu-danger');
- dialog.showModal();
-}
-function open(raw,bookmark=null){
+// BEGIN SITE LAUNCH
+function open(raw){
  try{
-  if(layoutBusy()){note('请先保存或取消桌面布局编辑');return;}
-  const u=urlOf(raw);
-  if(new URL(u).origin===location.origin)throw Error('安全限制：当前 fnOS 同源地址不能内嵌，请在新标签页打开。');
-  const b=bookmark&&typeof bookmark==='object'?bookmark:items.find(x=>x.url===u);
-  const opened=appWindows.open(u,b?.name||new URL(u).hostname,b?.id||'');
-  if(!opened){note('最多同时打开 '+appWindows.limit+' 个网页应用，请先关闭部分应用。');return;}
-  if(opened.created)createAppWindow(opened.app);
-  closeCommand();syncViewer();
-  if(opened.created&&location.protocol==='https:'&&new URL(u).protocol==='http:')note('HTTPS 页面可能阻止 HTTP iframe，可通过网页菜单外部打开。');
-  render();
+  if(typeof desktopEditing!=='undefined'&&desktopEditing){note('请先保存或取消桌面布局编辑');return;}
+  const url=urlOf(raw);
+  // Keep the click/submit handler synchronous to retain browser user activation.
+  // Never pass opener access or a referrer to the target site.
+  window.open(url,'_blank','noopener,noreferrer');
+  closeCommand();
  }catch(e){note(e.message);}
 }
-function home(){
- appWindows.minimizeAll();$('search').value='';closeCommand();syncViewer();note('');render();
-}
-function previousPage(){const app=appWindows.previous();if(app)activateApp(app.id);else home();}
+// END SITE LAUNCH
 function closeCommand(){if($('command-dialog').open)$('command-dialog').close();}
 function showCommand(){
  if($('command-dialog').open)return;
@@ -241,7 +44,7 @@ function renderCommand(){
  let rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
  if(typeof orderedBookmarks==='function')rows=orderedBookmarks(rows);
  for(const b of rows){
-  const row=el('div','','command-row'),launch=button('',b.name,()=>{closeCommand();if(typeof activateBookmark==='function')activateBookmark(b);else open(b.url);},'command-bookmark');
+  const row=el('div','','command-row'),launch=button('',b.name,()=>{closeCommand();activateBookmark(b);},'command-bookmark');
   launch.append(el('span',b.name,'command-name'),el('small',(b.category?b.category+' · ':'')+b.url,'command-url'));
   const more=button('⋯','书签选项：'+b.name,()=>{closeCommand();bookmarkActions(b,$('quick-open'));},'command-more');
   row.append(launch,more);target.append(row);
@@ -267,33 +70,24 @@ async function check(b){if(results.get(b.id)?.state==='checking')return;results.
 $('all').onclick = () => { closeCommand(); startScan(items); };
 $('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);showError(e.message)}};
 $('navigate').onsubmit=e=>{e.preventDefault();runCommand();};
-$('command-external').onclick=()=>{try{const raw=$('address').value.trim();if(!raw)return;const u=urlOf(raw);window.open(u,'_blank','noopener,noreferrer');closeCommand();}catch(e){showError(e.message);}};
-$('address').oninput=renderCommand;$('home').onclick=home;$('back').onclick=previousPage;$('reload').onclick=()=>{if(appWindows.active)reloadApp(appWindows.active.id)};
-$('external').onclick=()=>{if(current)window.open(current,'_blank','noopener,noreferrer');};
-$('save').onclick=()=>saveApp(appWindows.active);
-$('app-menu-dismiss').onclick=()=>$('app-menu').close();
+$('address').oninput=renderCommand;
 $('cancel').onclick=()=>$('editor').close();
 function darkTheme(){return document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);}
 function syncThemeButton(){const dark=darkTheme();$('theme').dataset.dark=String(dark);const label=dark?'切换浅色主题':'切换深色主题';$('theme').title=label;$('theme').setAttribute('aria-label',label);}
 $('theme').onclick=()=>{document.documentElement.dataset.theme=darkTheme()?'light':'dark';try{localStorage.setItem('webdock-theme',document.documentElement.dataset.theme)}catch{}syncThemeButton();};
 try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}
 syncThemeButton();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeButton);
-$('quick-open').onclick=showCommand;$('viewer-command').onclick=showCommand;$('command-close').onclick=closeCommand;
+$('quick-open').onclick=showCommand;$('command-close').onclick=closeCommand;
 $('clear-search').onclick=()=>{$('search').value='';closeCommand();render();};
-$('dock-handle').onclick=()=>{if($('viewer-dock').hidden)showDock();else if(dockMode!=='always')hideDock(true);};
-$('viewer-controls').onpointerleave=()=>{clearTimeout(dockTimer);if(dockMode==='auto')dockTimer=setTimeout(hideDock,1000);};
-$('viewer-controls').addEventListener('focusout',()=>{if(dockMode==='auto'){clearTimeout(dockTimer);dockTimer=setTimeout(hideDock,1500);}});
 $('dashboard').addEventListener('contextmenu',e=>{if(!e.target.closest('button,input,textarea,.desk-tile')&&!(typeof desktopEditing!=='undefined'&&desktopEditing)){e.preventDefault();showCommand();}});
 document.addEventListener('keydown',e=>{
  const typing=e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable=true]');
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]:not(#command-dialog)')){e.preventDefault();showCommand();return;}
  if(typing||document.querySelector('dialog[open]'))return;
- if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const input=$('dashboard').querySelector('.desk-search input');if(!current&&input)input.focus();else showCommand();}
- if(e.altKey&&e.key.toLowerCase()==='h'){e.preventDefault();home();}
- if(e.altKey&&e.key.toLowerCase()==='e'){e.preventDefault();if(!current)$('desktop-edit').click();}
- if(e.altKey&&e.key.toLowerCase()==='r'&&current){e.preventDefault();$('reload').click();}
+ if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const input=$('dashboard').querySelector('.desk-search input');if(input)input.focus();else showCommand();}
+ if(e.altKey&&e.key.toLowerCase()==='e'){e.preventDefault();$('desktop-edit').click();}
 });
-applyLocalAppearance();syncViewer();
+applyLocalAppearance();
 const initialBookmarks=load().catch(e=>note('无法读取书签：'+e.message));
 
 let updateTimer=null,updateBusy=false,updateTarget='',updateDeadline=0,pageRuntimeVersion='';
@@ -382,9 +176,6 @@ function showError(message) {
 
 function paintAction(node, label, key = label) {
   const paths = {
-    'minimize':'M5 12h14',
-    'maximize':'M5 5h14v14H5Z',
-    'restore':'M8 5h11v11M5 8h11v11H5Z',
     'download':'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',
     'copy':'M9 9h12v12H9ZM15 6V3H3v12h3',
     'edit':'M4 16 17 3l4 4L8 20l-5 1ZM14 6l4 4',
@@ -426,7 +217,7 @@ function paintAction(node, label, key = label) {
   node.replaceChildren(svg, label.startsWith(symbol) ? label.slice(symbol.length).trim() : label);
 }
 
-for (const control of document.querySelectorAll('#viewer-dock button, #app-dock > button, #app-menu-dismiss, #command-close, #command-external, .command-actions button:not(#update-open), #update-open span:first-child, #desktop-add, #edit-appearance')) {
+for (const control of document.querySelectorAll('#command-close, .command-actions button:not(#update-open), #update-open span:first-child, #desktop-add, #edit-appearance')) {
   paintAction(control, control.textContent);
 }
 paintAction($('fast-add'), '添加书签', '＋');
@@ -443,7 +234,7 @@ let onlyIssues = false;
 function hasIssue(b) {
   const result = results.get(b.id);
   return !!result && result.state !== 'checking' &&
-    (result.state !== 'reachable' || result.frame === 'restricted');
+    result.state !== 'reachable';
 }
 function refreshHealth() {
   const issues = items.filter(hasIssue);
