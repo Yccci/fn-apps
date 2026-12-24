@@ -1,12 +1,48 @@
 'use strict';
 const base='/app/webdock', $=id=>document.getElementById(id);let items=[], results=new Map(), current='', editing='', busy=false;
+const collapsedGroups = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem('webdock-collapsed-groups') || '[]');
+  if (Array.isArray(saved)) for (const name of saved) if (typeof name === 'string') collapsedGroups.add(name);
+} catch {}
+function groupSection(name, count, searching, index) {
+  const section = el('section', '', 'bookmark-group');
+  const body = el('div', '', 'group-items');
+  body.id = 'bookmark-group-' + index;
+  const header = document.createElement('button');
+  header.type = 'button';
+  header.className = 'group';
+  header.setAttribute('aria-controls', body.id);
+  const arrow = el('span', '', 'group-chevron');
+  arrow.setAttribute('aria-hidden', 'true');
+  const label = el('span', name, 'group-label');
+  const total = el('span', String(count), 'group-count');
+  header.append(arrow, label, total);
+  function sync() {
+    const expanded = searching || !collapsedGroups.has(name);
+    header.setAttribute('aria-expanded', String(expanded));
+    header.title = searching ? '搜索时自动展开匹配分类' : (expanded ? '折叠 ' : '展开 ') + name;
+    body.hidden = !expanded;
+  }
+  header.disabled = searching;
+  header.onclick = () => {
+    if (collapsedGroups.has(name)) collapsedGroups.delete(name);
+    else collapsedGroups.add(name);
+    try { localStorage.setItem('webdock-collapsed-groups', JSON.stringify([...collapsedGroups])); } catch {}
+    sync();
+  };
+  sync();
+  section.append(header, body);
+  $('list').append(section);
+  return body;
+}
 function note(s){$('notice').textContent=s;}
 function urlOf(raw){let t=raw.trim();if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(t))t='https://'+t;const u=new URL(t);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('仅支持不含账号密码的 HTTP / HTTPS 地址');return u.href;}
 async function api(path,method='GET',data){let opt={method,headers:{'X-WebDock-Request':'1'},credentials:'same-origin'};if(data!==undefined){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(data);}let r=await fetch(base+'/api/'+path,opt);if(!r.ok){let e;try{e=(await r.json()).error}catch{}throw Error(e||'HTTP '+r.status)}return r.json();}
 function button(text,title,fn,cls=''){let b=document.createElement('button');b.type='button';b.textContent=text;b.title=title;b.setAttribute('aria-label',title);b.className=cls;b.onclick=fn;return b;}
 function el(tag,text='',cls=''){const x=document.createElement(tag);x.textContent=text;x.className=cls;return x;}
 function status(b){let r=results.get(b.id);if(!r)return '尚未检测';if(r.state==='checking')return '检测中…';if(r.state==='reachable'||r.state==='http_error')return `HTTP ${r.code} · ${r.ms}ms · ${r.frame==='restricted'?'存在嵌入策略':'iframe 未确认'}`;return r.state==='blocked'?'策略禁止探测':r.state==='failed'?'连接失败 / 超时':'检测未完成';}
-function render(){const q=$('search').value.toLowerCase(), filtered=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));$('list').replaceChildren();$('cards').replaceChildren();let groups=new Map();for(const b of filtered){let g=b.category||'未分类';if(!groups.has(g))groups.set(g,[]);groups.get(g).push(b);}for(const [g,rows] of groups){$('list').append(el('div',g,'group'));for(const b of rows){let r=results.get(b.id), c=r?.state==='reachable'?'good':r&&r.state!=='checking'?'bad':'';let row=el('div','','item'+(current===b.url?' active':''));row.append(el('span','','dot '+c),button(b.name,'打开 '+b.name,()=>open(b.url),'open'),button('⋯','编辑 '+b.name,()=>edit(b),'mini'));$('list').append(row);let card=el('article','','card');card.append(el('h3',b.name),el('p',b.url),el('p',status(b),'result '+c));let actions=el('div','','actions');actions.append(button('打开','打开网页',()=>open(b.url)),button('检测','检测网址',()=>check(b)),button('编辑','编辑书签',()=>edit(b)),button('删除','删除书签',()=>remove(b)));card.append(actions);$('cards').append(card);}}if(!filtered.length)$('cards').append(el('p',items.length?'没有匹配的书签':'还没有书签，点击左侧 ＋ 添加。'));$('total').textContent=items.length;$('online').textContent=items.filter(b=>results.get(b.id)?.state==='reachable').length;$('issues').textContent=items.filter(b=>{let r=results.get(b.id);return r&&r.state!=='checking'&&(r.state!=='reachable'||r.frame==='restricted')}).length;}
+function render(){const q=$('search').value.toLowerCase(), filtered=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));$('list').replaceChildren();$('cards').replaceChildren();let groups=new Map();for(const b of filtered){let g=b.category||'未分类';if(!groups.has(g))groups.set(g,[]);groups.get(g).push(b);}let groupIndex=0;for(const [g,rows] of groups){const body=groupSection(g,rows.length,Boolean(q),++groupIndex);for(const b of rows){let r=results.get(b.id), c=r?.state==='reachable'?'good':r&&r.state!=='checking'?'bad':'';let row=el('div','','item'+(current===b.url?' active':''));row.append(el('span','','dot '+c),button(b.name,'打开 '+b.name,()=>open(b.url),'open'),button('⋯','编辑 '+b.name,()=>edit(b),'mini'));body.append(row);let card=el('article','','card');card.append(el('h3',b.name),el('p',b.url),el('p',status(b),'result '+c));let actions=el('div','','actions');actions.append(button('打开','打开网页',()=>open(b.url)),button('检测','检测网址',()=>check(b)),button('编辑','编辑书签',()=>edit(b)),button('删除','删除书签',()=>remove(b)));card.append(actions);$('cards').append(card);}}if(!filtered.length)$('cards').append(el('p',items.length?'没有匹配的书签':'还没有书签，点击左侧 ＋ 添加。'));$('total').textContent=items.length;$('online').textContent=items.filter(b=>results.get(b.id)?.state==='reachable').length;$('issues').textContent=items.filter(b=>{let r=results.get(b.id);return r&&r.state!=='checking'&&(r.state!=='reachable'||r.frame==='restricted')}).length;}
 async function load(){items=await api('bookmarks');render()}
 function open(raw){try{let u=urlOf(raw);if(new URL(u).origin===location.origin)throw Error('安全限制：不在 iframe 中加载当前 fnOS 同源地址，请使用外部打开。');current=u;$('address').value=u;if(location.protocol==='https:'&&new URL(u).protocol==='http:'){note('HTTPS 页面可能阻止 HTTP iframe，请在新标签页打开或为服务配置 HTTPS。');}else{note('正在请求网页；浏览器不会可靠报告跨域 iframe 加载失败。若空白，请使用 ↗ 外部打开。');}$('dashboard').hidden=true;$('viewer').hidden=false;$('viewer').src=u;render()}catch(e){note(e.message)}}
 function home(){$('viewer').removeAttribute('src');$('viewer').hidden=true;$('dashboard').hidden=false;current='';note('');render()}
