@@ -249,7 +249,7 @@ function imageURL(value){if(!value)return '';if(value.startsWith('data:image/'))
 const settingKeys=['background','color','blur','shade','opacity','radius','iconSize','gap','labels','dots','favicons'];
 let settingWallpaper='';
 function openSettings(){
- beginDesktop();if(!desktopEditing)return;
+ beginDesktop();if(!desktopEditing)return;closeCommand();
  for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=desktop[k];else input.value=desktop[k];}
  $('pref-dock').value=dockMode;$('pref-motion').checked=motionEnabled;$('pref-centered').checked=centeredDesktop;
  settingWallpaper=desktop.wallpaper;syncSettingRanges();
