@@ -2,6 +2,13 @@
 
 每次功能变更请同步更新对应版本的章节。发布流程按 Manifest 中的版本号提取本文件的对应章节，作为 GitHub Release 更新说明。
 
+## 0.8.3
+
+### 修复
+- 修复点击书签、新标签页打开和网址直达时自定义 open 函数覆盖浏览器 window.open，引发无限递归及 Maximum call stack size exceeded 的问题。
+- 将统一打开入口重命名为 launchSite，保持原生 window.open 和 noopener,noreferrer 安全参数。
+- 回归测试使用与 window 相同的全局对象，检查原生 open 不被覆盖，并验证书签、搜索和网址直达。
+
 ## 0.8.2
 
 ### 精简菜单和桌面设置
