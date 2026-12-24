@@ -1,4 +1,5 @@
 'use strict';
+const MAX_BOOKMARKS=10000, IMPORT_BATCH=250, PAGE_SIZE=100;
 const base='/app/webdock', $=id=>document.getElementById(id);let items=[], results=new Map(), editing='', busy=false;
 const collapsedGroups = new Set();
 try{const v=JSON.parse(localStorage.getItem('webdock-collapsed-groups')||'[]');if(Array.isArray(v))for(const x of v)if(typeof x==='string')collapsedGroups.add(x);}catch{}
@@ -39,16 +40,37 @@ function showCommand(){
  if($('command-dialog').open)return;
  $('address').value='';renderCommand();$('command-dialog').showModal();$('address').focus();
 }
+const pageStates=new Map();
+function pageRows(key,rows,size=PAGE_SIZE){
+ const pages=Math.max(1,Math.ceil(rows.length/size)),page=Math.min(pages-1,Math.max(0,pageStates.get(key)||0));
+ pageStates.set(key,page);return {page,pages,rows:rows.slice(page*size,(page+1)*size)};
+}
+function appendPager(target,key,total,view,refresh){
+ if(view.pages<=1)return;
+ const bar=el('div','','page-nav');
+ const prev=button('‹','上一页',()=>{pageStates.set(key,view.page-1);refresh();});
+ const next=button('›','下一页',()=>{pageStates.set(key,view.page+1);refresh();});
+ prev.disabled=view.page===0;next.disabled=view.page===view.pages-1;
+ bar.append(prev,el('span',(view.page+1)+' / '+view.pages+' 页 · '+total+' 条'),next);
+ target.append(bar);
+}
+let commandQuery='';
+let commandSearchTimer=null;
 function renderCommand(){
- const q=$('address').value.trim().toLowerCase(),target=$('command-results');target.replaceChildren();
+ clearTimeout(commandSearchTimer);
+ const q=$('address').value.trim().toLowerCase(),target=$('command-results');
+ if(q!==commandQuery){commandQuery=q;pageStates.set('command',0);}
+ target.replaceChildren();
  let rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
  if(typeof orderedBookmarks==='function')rows=orderedBookmarks(rows);
- for(const b of rows){
+ const view=pageRows('command',rows);
+ for(const b of view.rows){
   const row=el('div','','command-row'),launch=button('',b.name,()=>{closeCommand();activateBookmark(b);},'command-bookmark');
   launch.append(el('span',b.name,'command-name'),el('small',(b.category?b.category+' · ':'')+b.url,'command-url'));
   const more=button('⋯','书签选项：'+b.name,()=>{closeCommand();bookmarkActions(b,$('quick-open'));},'command-more');
   row.append(launch,more);target.append(row);
  }
+ appendPager(target,'command',rows.length,view,()=>{renderCommand();target.scrollTop=0;});
  if(!rows.length)target.append(el('p',q?'没有匹配书签，可输入网址直接打开。':'还没有书签，点击添加书签。','command-empty'));
 }
 function runCommand(raw=$('address').value.trim()){
@@ -66,11 +88,12 @@ function edit(b=null){
  $('known-groups').replaceChildren(...Array.from(new Set(items.map(x=>x.category).filter(Boolean)), name=>new Option(name,name)));
 editing=b?.id||'';$('editTitle').textContent=b?'编辑书签':'新建书签';$('name').value=b?.name||'';$('url').value=b?.url||'';$('category').value=b?.category||'';$('editor').showModal();}
 async function remove(b){if(!await askUser('删除书签「'+b.name+'」？'))return;try{await api('bookmarks/'+b.id,'DELETE');results.delete(b.id);await load();note('书签已删除')}catch(e){note(e.message)}}
-async function check(b){if(results.get(b.id)?.state==='checking')return;results.set(b.id,{state:'checking'});render();try{let r=await api('check','POST',{url:b.url});if(items.find(x=>x.id===b.id)?.url===b.url)results.set(b.id,r);}catch(e){if(items.some(x=>x.id===b.id && x.url===b.url)) results.set(b.id,{state:'failed'});note('检测失败：'+e.message)}render()}
+function refreshCheck(b){if(typeof refreshBookmarkStatus==='function')refreshBookmarkStatus(b);refreshHealth();}
+async function check(b){if(results.get(b.id)?.state==='checking')return;results.set(b.id,{state:'checking'});refreshCheck(b);try{let r=await api('check','POST',{url:b.url});if(items.find(x=>x.id===b.id)?.url===b.url)results.set(b.id,r);}catch(e){if(items.some(x=>x.id===b.id && x.url===b.url)) results.set(b.id,{state:'failed'});note('检测失败：'+e.message)}refreshCheck(b)}
 $('all').onclick = () => { closeCommand(); startScan(items); };
 $('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);showError(e.message)}};
 $('navigate').onsubmit=e=>{e.preventDefault();runCommand();};
-$('address').oninput=renderCommand;
+$('address').oninput=()=>{clearTimeout(commandSearchTimer);commandSearchTimer=setTimeout(renderCommand,150);};
 $('cancel').onclick=()=>$('editor').close();
 function darkTheme(){return document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);}
 function syncThemeButton(){const dark=darkTheme();$('theme').dataset.dark=String(dark);const label=dark?'切换浅色主题':'切换深色主题';$('theme').title=label;$('theme').setAttribute('aria-label',label);}
@@ -252,7 +275,8 @@ function refreshHealth() {
   list.replaceChildren();
   const rows = onlyIssues ? issues : items;
   if (!rows.length) list.append(el('p',items.length?'暂无异常记录':'请先添加书签'));
-  for (const b of rows) {
+  const view=pageRows('report',rows);
+  for (const b of view.rows) {
     const row = el('div','','scan-row');
     const name = el('div',b.name);
     name.append(el('small',status(b)));
@@ -260,12 +284,13 @@ function refreshHealth() {
     row.append(name,button('编辑','编辑 '+b.name,()=>{$('report').close();edit(b);}));
     list.append(row);
   }
+  appendPager(list,'report',rows.length,view,()=>{refreshHealth();list.scrollTop=0;});
 }
 async function startScan(rows) {
   if (!$('report').open) $('report').showModal();
   if (busy || !rows.length) return refreshHealth();
   busy = true;
-  onlyIssues = false;
+  onlyIssues = false;pageStates.set('report',0);
   $('all').disabled = true;
   const meter = $('meter');
   meter.max = rows.length;
@@ -285,7 +310,7 @@ async function startScan(rows) {
 }
 $('health').onclick = () => { $('report').showModal(); refreshHealth(); };
 $('report-close').onclick = () => $('report').close();
-$('exceptions').onclick = () => { onlyIssues = !onlyIssues; refreshHealth(); };
+$('exceptions').onclick = () => { onlyIssues = !onlyIssues;pageStates.set('report',0); refreshHealth(); };
 $('retry').onclick = () => startScan(items.filter(hasIssue));
 $('scan').onclick = () => startScan(items);
 
@@ -336,95 +361,78 @@ function parseEdgeFavorites(html, existing) {
 const importDialog = $('imports');
 const importFile = $('html-file');
 const importList = $('import-list');
-let importing = false;
-let capacity = 0;
-let skipped = '';
-function selectedRows() {
-  return Array.from(importList.querySelectorAll('input:checked'));
+let importing=false,capacity=0,skipped='',importRows=[],importSelected=new Set();
+function refreshSelection(){
+ const count=importSelected.size;
+ $('import-info').textContent=skipped+'剩余 '+capacity+' 个名额，已选 '+count+' 条';
+ $('import-save').disabled=importing||count===0||count>capacity;
+ $('import-save').textContent='导入 '+count+' 条';
 }
-function refreshSelection() {
-  const count = selectedRows().length;
-  $('import-info').textContent = skipped+'剩余 '+capacity+' 个名额，已选 '+count+' 条';
-  $('import-save').disabled = count === 0 || count > capacity;
-  $('import-save').textContent = '导入 '+count+' 条';
+function renderImportPage(){
+ importList.replaceChildren();
+ const view=pageRows('import',importRows);
+ for(let i=0;i<view.rows.length;i++){
+  const item=view.rows[i],index=view.page*PAGE_SIZE+i;
+  const label=el('label'),box=document.createElement('input');
+  box.type='checkbox';box.checked=importSelected.has(index);box.disabled=importing;
+  box.onchange=()=>{if(box.checked)importSelected.add(index);else importSelected.delete(index);refreshSelection();};
+  const text=el('span',item.name);text.append(el('small',(item.category||'未分类')+' · '+item.url));
+  label.append(box,text);importList.append(label);
+ }
+ appendPager(importList,'import',importRows.length,view,()=>{renderImportPage();importList.scrollTop=0;});
+ refreshSelection();
 }
-function selectRows(limit) {
-  importList.querySelectorAll('input').forEach((box,i)=>box.checked = i < limit);
-  refreshSelection();
+function selectRows(limit){
+ importSelected=new Set(Array.from({length:Math.min(limit,importRows.length)},(_,i)=>i));
+ renderImportPage();
 }
-$('pick-first').onclick = () => selectRows(capacity);
-$('pick-none').onclick = () => selectRows(0);
-importList.onchange = refreshSelection;
-$('import-close').onclick = () => importDialog.close();
-importDialog.oncancel = e => { if (importing) e.preventDefault(); };
-$('import-edge').onclick = () => {
-  closeCommand();
-  importFile.value = '';
-  importList.replaceChildren();
-  capacity = Math.max(0,200-items.length);
-  skipped = '';
-  refreshSelection();
-  importDialog.showModal();
+$('pick-first').onclick=()=>selectRows(capacity);
+$('pick-none').onclick=()=>selectRows(0);
+$('import-close').onclick=()=>importDialog.close();
+importDialog.oncancel=e=>{if(importing)e.preventDefault();};
+$('import-edge').onclick=()=>{
+ closeCommand();importFile.value='';importRows=[];importSelected.clear();
+ pageStates.set('import',0);capacity=Math.max(0,MAX_BOOKMARKS-items.length);skipped='';
+ renderImportPage();importDialog.showModal();
 };
-function lockImport(locked) {
-  importing = locked;
-  for (const control of importDialog.querySelectorAll('button,input')) control.disabled = locked;
+function lockImport(locked){
+ importing=locked;
+ for(const control of importDialog.querySelectorAll('button,input'))control.disabled=locked;
+ if(!locked)renderImportPage();
 }
-importFile.onchange = async () => {
-  const file = importFile.files[0];
-  if (!file) return;
-  importList.replaceChildren();
-  lockImport(true);
-  try {
-    if (file.size > 10*1024*1024) throw Error('文件超过 10 MB');
-    const existing = await api('bookmarks');
-    capacity = Math.max(0,200-existing.length);
-    const {rows,duplicates,invalid} = parseEdgeFavorites(await file.text(),existing);
-    skipped = '可导入 '+rows.length+' 条，重复 '+duplicates+' 条，无效或不支持 '+invalid+' 条。';
-    const fragment = document.createDocumentFragment();
-    for (const item of rows) {
-      const label = el('label');
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.bookmark = item;
-      const text = el('span',item.name);
-      text.append(el('small',(item.category || '未分类')+' · '+item.url));
-      label.append(box,text);
-      fragment.append(label);
-    }
-    importList.append(fragment);
-    selectRows(capacity);
-  } catch (error) {
-    $('import-info').textContent = error.message;
-    importFile.value = '';
-  } finally {
-    lockImport(false);
-    $('import-save').disabled = !selectedRows().length;
-  }
+importFile.onchange=async()=>{
+ const file=importFile.files[0];if(!file)return;
+ importRows=[];importSelected.clear();pageStates.set('import',0);skipped='';renderImportPage();lockImport(true);
+ let error='';
+ try{
+  if(file.size>50*1024*1024)throw Error('文件超过 50 MB');
+  const existing=await api('bookmarks');
+  capacity=Math.max(0,MAX_BOOKMARKS-existing.length);
+  const {rows,duplicates,invalid}=parseEdgeFavorites(await file.text(),existing);
+  importRows=rows;importSelected=new Set(Array.from({length:Math.min(capacity,rows.length)},(_,i)=>i));
+  skipped='可导入 '+rows.length+' 条，重复 '+duplicates+' 条，无效或不支持 '+invalid+' 条。';
+ }catch(e){error=e.message;importFile.value='';}
+ finally{lockImport(false);if(error)$('import-info').textContent=error;}
 };
-$('import-save').onclick = async () => {
-  const boxes = selectedRows();
-  if (importing || !boxes.length || boxes.length > capacity) return;
-  lockImport(true);
-  let saved = 0;
-  try {
-    for (const box of boxes) {
-      $('import-info').textContent = '正在导入 '+(saved+1)+' / '+boxes.length;
-      await api('bookmarks','POST',box.bookmark);
-      saved++;
-    }
-    await load();
-    importDialog.close();
-    note('已导入 '+saved+' 条书签');
-  } catch (error) {
-    try { await load(); } catch {}
-    importList.replaceChildren();
-    importFile.value = '';
-    $('import-info').textContent = '已确认写入 '+saved+' 条。'+error.message+'，重新选择文件可跳过已导入的网址。';
-  } finally {
-    lockImport(false);
-    $('import-save').disabled = true;
+$('import-save').onclick=async()=>{
+ const selected=[...importSelected].sort((a,b)=>a-b).map(i=>importRows[i]);
+ if(importing||!selected.length||selected.length>capacity)return;
+ lockImport(true);let saved=0,processed=0,duplicates=0,error='';
+ try{
+  for(let i=0;i<selected.length;i+=IMPORT_BATCH){
+   const batch=selected.slice(i,i+IMPORT_BATCH);
+   $('import-info').textContent='正在导入 '+processed+' / '+selected.length+' 条';
+   const result=await api('bookmarks/import','POST',batch);
+   saved+=result.added;duplicates+=result.duplicates;processed+=batch.length;
   }
+  await load();importDialog.close();note('已导入 '+saved+' 条书签'+(duplicates?'，跳过 '+duplicates+' 条重复网址':''));
+ }catch(e){
+  try{await load();}catch{}
+  error='已确认写入 '+saved+' 条。'+e.message+'，重新选择文件可跳过已导入的网址。';
+ }finally{
+  importRows=[];importSelected.clear();importFile.value='';lockImport(false);
+  if(error)$('import-info').textContent=error;
+ }
 };
 
 paintAction($('import-edge'),'导入收藏夹','download');
