@@ -16,16 +16,16 @@ case "${1:-}" in
   [ ! -e "$SOCK" ] || [ -S "$SOCK" ] || fail 'Unexpected file at socket path'
   rm -f -- "$SOCK" "$PID"
   # Do not inherit lifecycle lock in child process.
-  nohup "$BIN" -socket "$SOCK" -data "$D/bookmarks" -allow-file "$TRIM_PKGETC/webdock-allowlist.txt" 9>&- </dev/null >"$D/service.log" 2>&1 &
+  nohup "$BIN" -supervise -runtime-dir "$D/runtime" -socket "$SOCK" -data "$D/bookmarks" -allow-file "$TRIM_PKGETC/webdock-allowlist.txt" 9>&- </dev/null >"$D/service.log" 2>&1 &
   echo "$!" > "$PID"
-  for i in {1..40}; do ready && exit 0; sleep .25; done
+  for i in {1..120}; do ready && exit 0; owned || break; sleep .25; done
   owned && kill -TERM "$(pid)" 2>/dev/null || true
   fail 'WebDock startup failed; see app data webdock/service.log'
   ;;
  stop)
   if owned; then
    kill -TERM "$(pid)" 2>/dev/null || true
-   for i in {1..40}; do owned || break; sleep .25; done
+   for i in {1..60}; do owned || break; sleep .25; done
    if owned; then kill -KILL "$(pid)" 2>/dev/null || true; sleep .25; fi
    owned && fail 'WebDock stop failed'
   fi
