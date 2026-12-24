@@ -6,17 +6,16 @@ function section(text,start,end){const a=text.indexOf(start),b=text.indexOf(end,
 const items=Array.from({length:10000},(_,i)=>({id:i.toString(16).padStart(32,'0'),category:'Category '+i,name:'Bookmark '+i,url:'https://example.com/'+i}));
 let seq=0;
 const ctx=vm.createContext({assert,items,$:()=>({}),crypto:{randomUUID:()=>String(++seq)},PAGE_SIZE:100});
-vm.runInContext(section(app,'const pageStates=new Map();','function appendPager(')+section(desk,'const MAX_DESKTOP_TILES=','function themeDesktop(')+String.raw`
+vm.runInContext(section(app,'const pageStates=new Map();','function appendPager(')+section(desk,'const desktopDefaults=','function themeDesktop(')+String.raw`
+ desktop.tiles=[{id:'legacy',box:{left:30,top:100,width:400,height:300}}];
  reconcileDesktop();
  assert.equal(desktop.order.length,10000);
  assert.equal(new Set(desktop.order).size,10000);
- assert.equal(desktop.tiles.filter(t=>t.kind==='group').length,AUTO_GROUP_LIMIT);
- assert.ok(desktop.tiles.length<=MAX_DESKTOP_TILES);
+ assert.equal(desktop.tiles.length,0);
  const order=desktop.order.slice();
  reconcileDesktop();
  assert.equal(desktop.order.join(','),order.join(','));
- const groups=new Set(desktop.tiles.filter(t=>t.kind==='group').map(t=>t.ref));
- assert.equal(items.filter(b=>!groups.has(categoryOf(b))).length,10000-AUTO_GROUP_LIMIT);
+ assert.equal(orderedBookmarks(items).length,10000);
  const first=pageRows('test',items);
  assert.equal(first.rows.length,100);
  assert.equal(first.pages,100);
@@ -24,4 +23,4 @@ vm.runInContext(section(app,'const pageStates=new Map();','function appendPager(
  assert.equal(pageRows('test',items).rows[99].id,items[9999].id);
  assert.equal(pageRows('test',items.slice(0,1)).page,0);
 `,ctx);
-console.log('large collections: 10000 bookmarks, bounded automatic group tiles, stable ordering and page bounds passed');
+console.log('large collections: 10000 bookmarks, legacy layout removal, stable ordering and page bounds passed');
