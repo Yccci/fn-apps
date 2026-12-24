@@ -1,0 +1,80 @@
+name: Build WebDock FPK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/webdock/**'
+      - '.github/workflows/webdock.yml'
+    tags:
+      - 'webdock-v*'
+  pull_request:
+    paths:
+      - 'apps/webdock/**'
+      - '.github/workflows/webdock.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    defaults:
+      run:
+        working-directory: apps/webdock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/webdock/go.mod
+          cache: false
+      - name: Test source
+        run: |
+          go test ./...
+          node --check web/app.js
+          bash -n scripts/build.sh
+          for script in package/cmd/*; do bash -n "$script"; done
+      - name: Install fnpack
+        env:
+          FNPACK_VERSION: '1.2.1'
+        run: |
+          curl --fail --location --retry 3 "https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-linux-amd64" -o "$RUNNER_TEMP/fnpack"
+          chmod +x "$RUNNER_TEMP/fnpack"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build FPK
+        run: bash scripts/build.sh ${{ matrix.arch }}
+      - name: Package checksums
+        run: |
+          cd dist
+          sha256sum *.fpk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webdock-${{ matrix.arch }}
+          path: |
+            apps/webdock/dist/*.fpk
+            apps/webdock/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+  release:
+    if: startsWith(github.ref, 'refs/tags/webdock-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: webdock-*
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mapfile -t files < <(find dist -type f -name '*.fpk' | sort)
+          test "${#files[@]}" -eq 2
+          (cd dist && find . -name '*.fpk' -exec sha256sum {} + > SHA256SUMS)
+          gh release create "$TAG" "${files[@]}" dist/SHA256SUMS --verify-tag --generate-notes
