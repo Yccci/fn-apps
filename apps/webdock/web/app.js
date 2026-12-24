@@ -6,7 +6,7 @@ let noticeTimer=null;
 function note(s){$('notice').textContent=s;clearTimeout(noticeTimer);if(s)noticeTimer=setTimeout(()=>{$('notice').textContent='';},6500);}
 function urlOf(raw){let t=raw.trim();if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(t))t='https://'+t;const u=new URL(t);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('仅支持不含账号密码的 HTTP / HTTPS 地址');return u.href;}
 async function api(path,method='GET',data){let opt={method,headers:{'X-WebDock-Request':'1'},credentials:'same-origin'};if(data!==undefined){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(data);}let r=await fetch(base+'/api/'+path,opt);if(!r.ok){let e;try{e=(await r.json()).error}catch{}throw Error(e||'HTTP '+r.status)}return r.json();}
-function button(text,title,fn,cls=''){let b=document.createElement('button');b.type='button';b.textContent=text;b.title=title;b.setAttribute('aria-label',title);b.className=cls;b.onclick=fn;return b;}
+function button(text,title,fn,cls=''){let b=document.createElement('button');b.type='button';paintAction(b,text);b.title=title;b.setAttribute('aria-label',title);b.className=cls;b.onclick=fn;return b;}
 function el(tag,text='',cls=''){const x=document.createElement(tag);x.textContent=text;x.className=cls;return x;}
 function status(b){let r=results.get(b.id);if(!r)return '尚未检测';if(r.state==='checking')return '检测中…';if(r.state==='reachable'||r.state==='http_error')return `HTTP ${r.code} · ${r.ms}ms · ${r.frame==='restricted'?'存在嵌入策略':'iframe 未确认'}`;return r.state==='blocked'?'策略禁止探测':r.state==='failed'?'连接失败 / 超时':'检测未完成';}
 function render(){
@@ -82,12 +82,12 @@ function runCommand(){
  renderCommand();
 }
 function edit(b=null){editing=b?.id||'';$('editTitle').textContent=b?'编辑书签':'新建书签';$('name').value=b?.name||'';$('url').value=b?.url||'';$('category').value=b?.category||'';$('editor').showModal();}
-async function remove(b){if(!confirm('删除书签「'+b.name+'」？'))return;try{await api('bookmarks/'+b.id,'DELETE');results.delete(b.id);await load();note('书签已删除')}catch(e){note(e.message)}}
+async function remove(b){if(!await askUser('删除书签「'+b.name+'」？'))return;try{await api('bookmarks/'+b.id,'DELETE');results.delete(b.id);await load();note('书签已删除')}catch(e){note(e.message)}}
 async function check(b){if(results.get(b.id)?.state==='checking')return;results.set(b.id,{state:'checking'});render();try{let r=await api('check','POST',{url:b.url});if(items.find(x=>x.id===b.id)?.url===b.url)results.set(b.id,r);}catch(e){results.set(b.id,{state:'failed'});note('检测失败：'+e.message)}render()}
 $('all').onclick=async()=>{if(busy)return;busy=true;$('all').disabled=true;let batch=[...items];for(let i=0;i<batch.length;i++){$('summary').textContent=`检测 ${i+1} / ${batch.length}`;await check(batch[i]);await new Promise(r=>setTimeout(r,320))}$('summary').textContent=`检测完成 · ${batch.length} 条`;$('all').disabled=false;busy=false};
-$('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);alert(e.message)}};
+$('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);showError(e.message)}};
 $('navigate').onsubmit=e=>{e.preventDefault();runCommand();};
-$('command-external').onclick=()=>{try{const raw=$('address').value.trim();if(!raw)return;const u=urlOf(raw);window.open(u,'_blank','noopener,noreferrer');closeCommand();}catch(e){alert(e.message);}};
+$('command-external').onclick=()=>{try{const raw=$('address').value.trim();if(!raw)return;const u=urlOf(raw);window.open(u,'_blank','noopener,noreferrer');closeCommand();}catch(e){showError(e.message);}};
 $('address').oninput=renderCommand;$('home').onclick=home;$('back').onclick=previousPage;$('reload').onclick=()=>{if(current)open(current,false)};
 $('external').onclick=()=>{if(current)window.open(current,'_blank','noopener,noreferrer');};
 $('save').onclick=()=>{if(current){const u=current;edit();$('url').value=u;$('name').value=new URL(u).hostname;}};
@@ -168,9 +168,9 @@ async function requestUpdate(path,method='POST'){
 $('update-open').onclick=()=>{closeCommand();$('update-dialog').showModal();requestUpdate('update','GET');};
 $('update-close').onclick=()=>$('update-dialog').close();
 $('update-check').onclick=()=>requestUpdate('update/check');
-$('update-verify').onclick=()=>{
- if(typeof desktopEditing!=='undefined'&&desktopEditing){alert('请先保存或取消桌面布局编辑，再更新软件。');return;}
- if(!confirm('下载并安装新版本？应用将短暂重启，启动失败会自动回滚。'))return;
+$('update-verify').onclick=async()=>{
+ if(typeof desktopEditing!=='undefined'&&desktopEditing){showError('请先保存或取消桌面布局编辑，再更新软件。');return;}
+ if(!await askUser('下载并安装新版本？应用将短暂重启，启动失败会自动回滚。'))return;
  updateTarget=$('update-current').textContent.split(' / 最新 v')[1]||'pending';
  updateDeadline=Date.now()+180000;
  $('update-verify').hidden=true;$('update-check').disabled=true;
@@ -179,3 +179,76 @@ $('update-verify').onclick=()=>{
 // Startup check only; polling observes an active task, not new releases.
 requestUpdate('update/check');
 
+
+function askUser(message, error = false) {
+  const dialog = $('feedback');
+  if (dialog.open) return Promise.resolve(false);
+  const deleting = message.startsWith('删除书签');
+  $('feedback-title').textContent = error ? '操作未完成' : deleting ? '删除书签' : '确认操作';
+  $('feedback-text').textContent = message;
+  $('feedback-cancel').hidden = error;
+  $('feedback-ok').textContent = error ? '知道了' : deleting ? '删除' : '确定';
+  $('feedback-ok').classList.toggle('danger', deleting);
+  dialog.returnValue = '';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), {once:true});
+    dialog.showModal();
+    if (error) $('feedback-ok').focus();
+  });
+}
+
+function showError(message) {
+  return askUser(message, true);
+}
+
+function paintAction(node, label, key = label) {
+  const paths = {
+    '⌂':'M3 10 12 3l9 7v10H15v-7H9v7H3Z',
+    '‹':'M15 5l-7 7 7 7',
+    '↻':'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
+    '⌕':'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+    '☆':'M6 21V5q0-2 2-2h8q2 0 2 2v16l-6-4Z',
+    '↗':'M14 4h6v6m0-6L10 14M9 5H4v15h15v-5',
+    '×':'M6 6l12 12M6 18 18 6',
+    '＋':'M5 12h14M12 5v14',
+    '▦':'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',
+    '◈':'M12 3a9 9 0 1 0 0 18c4 0-2-6 4-6h2c5 0 4-12-6-12ZM7 11h.4M10 7h.4M15 8h.4',
+    '◉':'M2 12h5l3-8 4 16 3-8h5',
+    '↑':'M12 20V4m-7 7 7-7 7 7',
+    '⋯':'M5 12h.5m6 0h.5m6 0h.5',
+    '←':'M20 12H4m7-7-7 7 7 7',
+    '→':'M4 12h16m-7-7 7 7-7 7',
+    '⠿':'M9 5h.5M15 5h.5M9 12h.5M15 12h.5M9 19h.5M15 19h.5',
+    '⚙':'M4 7h7m4 0h5M4 17h4m4 0h8M11 5h4v4h-4ZM8 15h4v4H8Z',
+    '›':'M9 5l7 7-7 7',
+    '⌄':'M5 9l7 7 7-7',
+    '↵':'M20 5v10H4m6-6-6 6 6 6'
+  };
+  const symbol = key.split(' ')[0];
+  if (!Object.hasOwn(paths, symbol)) {
+    node.textContent = label;
+    return;
+  }
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  svg.setAttribute('class','action-icon');
+  const path = document.createElementNS(ns,'path');
+  path.setAttribute('d', paths[symbol]);
+  svg.append(path);
+  node.replaceChildren(svg, label.startsWith(symbol) ? label.slice(symbol.length).trim() : label);
+}
+
+for (const control of document.querySelectorAll('#viewer-dock button, #command-close, #command-external, .command-actions button:not(#update-open), #update-open span:first-child, #desktop-add, #edit-appearance')) {
+  paintAction(control, control.textContent);
+}
+paintAction($('fast-add'), '添加书签', '＋');
+paintAction($('fast-check'), '', '◉');
+paintAction($('fast-layout'), '', '▦');
+$('fast-add').onclick = () => $('desktop-new').click();
+$('fast-layout').onclick = () => $('desktop-edit').click();
+$('fast-check').onclick = () => {
+  showCommand();
+  $('all').click();
+};
