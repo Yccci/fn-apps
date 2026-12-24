@@ -1,4 +1,4 @@
-# WebDock 网页工作台 · 0.8.2
+# WebDock 网页工作台 · 0.8.3
 
 fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、主题和 HEAD 检测。从 fnOS 桌面或应用中心点击 WebDock，在独立浏览器标签页打开（入口 type: url），仍通过 NAS 统一网关访问。所有网站统一在浏览器新标签页打开，不内嵌、不做反向代理。
 
