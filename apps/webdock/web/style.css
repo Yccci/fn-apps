@@ -133,3 +133,19 @@ input,textarea,[contenteditable="true"],[contenteditable="plaintext-only"]{-webk
  #viewer-dock button{width:39px;height:38px}
  .quick-open{width:43px;height:43px;bottom:14px;right:14px}
 }
+
+
+/* 0.3.1: lightweight top-right theme/menu pair, not a navigation bar. */
+.quick-actions{position:fixed;z-index:20;top:max(18px,env(safe-area-inset-top));right:max(18px,env(safe-area-inset-right));display:flex;align-items:center;gap:8px}
+.quick-actions .quick-open{position:relative;inset:auto;width:42px;height:42px;border-radius:13px;box-shadow:0 4px 16px #101b3520;background:#152b3e92}
+.quick-actions .quick-open:hover{background:#203c53e6;transform:translateY(-1px)}
+.quick-theme .theme-sun{display:none}
+.quick-theme[data-dark=true] .theme-sun{display:block}
+.quick-theme[data-dark=true] .theme-moon{display:none}
+html[data-theme=light]{color-scheme:light}
+html[data-theme=dark]{color-scheme:dark}
+.desktop-icon.has-site-icon{background:#ffffffd9;color:#26364a;box-shadow:0 4px 12px #081e3022}
+.desktop-icon.has-site-icon img{inset:15%;width:70%;height:70%;object-fit:contain}
+.desktop-content{padding-top:max(72px,7vh)}
+#notice{max-width:min(calc(100vw - 128px),680px)}
+@media(max-width:570px){.quick-actions{top:12px;right:12px;gap:6px}.quick-actions .quick-open{width:38px;height:38px}.desktop-content{padding-top:64px}#notice{top:60px;max-width:90vw}}
