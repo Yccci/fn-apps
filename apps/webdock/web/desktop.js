@@ -57,8 +57,7 @@ function themeDesktop(config = desktop){
 }
 function activateBookmark(b){
  if(desktopEditing)return;
- if(desktop.icons[b.id]?.open==='tab'){window.open(b.url,'_blank','noopener,noreferrer');return;}
- open(b.url,b);
+ open(b.url);
 }
 function bookmarkIcon(b){
  const badge=el('span','','desktop-icon');
@@ -178,8 +177,7 @@ function renderDesktop(){
  reconcileDesktop();themeDesktop();
  dashboard.classList.toggle('desk-editing',desktopEditing);
  $('desktop-editbar').hidden=!desktopEditing||dashboard.hidden;
- $('quick-actions').hidden=desktopEditing||Boolean(current);
- syncDockVisibility();renderDock();
+ $('quick-actions').hidden=desktopEditing;
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
  $('desktop-settings').disabled=desktopSaving||desktopReadOnly;$('desktop-edit').disabled=desktopReadOnly;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
  renderGroups();
@@ -212,19 +210,19 @@ function renderDesktop(){
 function renderSidebarOnly(){render();}
 function beginDesktop(){
  if(!desktopReady||!bookmarksLoaded||desktopSaving||desktopReadOnly)return;
- if(!desktopEditing){if(current)home();closeCommand();savedDesktop=cloneDesktop(desktop);savedLocalAppearance={dockMode,motionEnabled,centeredDesktop};desktopEditing=true;renderDesktop();}
+ if(!desktopEditing){closeCommand();savedDesktop=cloneDesktop(desktop);savedLocalAppearance={motionEnabled,centeredDesktop};desktopEditing=true;renderDesktop();}
 }
 async function saveDesktop(){
  if(!desktopEditing||desktopSaving)return;
  desktopSaving=true;renderDesktop();
- try{desktop=await api('desktop','PUT',desktop);desktopEditing=false;savedDesktop=null;savedLocalAppearance=null;try{localStorage.setItem('webdock-dock-mode',dockMode);localStorage.setItem('webdock-motion',motionEnabled?'1':'0');localStorage.setItem('webdock-centered',centeredDesktop?'1':'0');}catch{}note('桌面布局已保存');}
+ try{desktop=await api('desktop','PUT',desktop);desktopEditing=false;savedDesktop=null;savedLocalAppearance=null;try{localStorage.setItem('webdock-motion',motionEnabled?'1':'0');localStorage.setItem('webdock-centered',centeredDesktop?'1':'0');}catch{}note('桌面布局已保存');}
  catch(e){note('保存桌面失败：'+e.message);}
  finally{desktopSaving=false;render();}
 }
 function cancelDesktop(){
  if(desktopSaving)return;
  if(savedDesktop)desktop=savedDesktop;
- if(savedLocalAppearance){({dockMode,motionEnabled,centeredDesktop}=savedLocalAppearance);applyLocalAppearance();}
+ if(savedLocalAppearance){({motionEnabled,centeredDesktop}=savedLocalAppearance);applyLocalAppearance();}
  savedDesktop=null;savedLocalAppearance=null;desktopEditing=false;render();
 }
 let tileEditing = null;
@@ -383,7 +381,7 @@ function openSettings(){
  closeCommand();
  selectSection(0);
  for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=desktop[k];else input.value=desktop[k];}
- $('pref-dock').value=dockMode;$('pref-motion').checked=motionEnabled;$('pref-centered').checked=centeredDesktop;
+ $('pref-motion').checked=motionEnabled;$('pref-centered').checked=centeredDesktop;
  settingWallpaper=desktop.wallpaper;syncSettingRanges();
  $('pref-wallpaper').value=settingWallpaper.startsWith('data:')?'':settingWallpaper;$('pref-file').value='';
  $('pref-file-info').textContent=settingWallpaper.startsWith('data:')?'已保存本地图片':'支持 PNG/JPEG，最大 2 MB';
@@ -398,24 +396,24 @@ $('settings-form').onsubmit=e=>{
  next.faviconMode=next.favicons?'auto':'off';
  const remote=$('pref-wallpaper').value.trim();next.wallpaper=remote?imageURL(remote):settingWallpaper.startsWith('data:')?settingWallpaper:'';
  if(next.background==='image'&&!next.wallpaper)throw Error('请选择壁纸或输入 HTTPS 图片网址');
- desktop=next;dockMode=$('pref-dock').value;motionEnabled=$('pref-motion').checked;centeredDesktop=$('pref-centered').checked;applyLocalAppearance();$('settings-dialog').close('apply');
+ desktop=next;motionEnabled=$('pref-motion').checked;centeredDesktop=$('pref-centered').checked;applyLocalAppearance();$('settings-dialog').close('apply');
  if (standaloneSettings) saveDesktop(); else renderDesktop();
  }catch(err){showError(err.message);}
 };
 $('settings-close').onclick=()=>$('settings-dialog').close('cancel');
-$('settings-reset').onclick=()=>{const d=desktopDefaults();for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=d[k];else input.value=d[k];}$('pref-dock').value='auto';$('pref-motion').checked=true;$('pref-centered').checked=false;syncSettingRanges();settingWallpaper='';$('pref-wallpaper').value='';$('pref-file').value='';$('pref-file-info').textContent='已恢复默认外观';};
+$('settings-reset').onclick=()=>{const d=desktopDefaults();for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=d[k];else input.value=d[k];}$('pref-motion').checked=true;$('pref-centered').checked=false;syncSettingRanges();settingWallpaper='';$('pref-wallpaper').value='';$('pref-file').value='';$('pref-file-info').textContent='已恢复默认外观';};
 let iconImage='';
 function openBookmarkOptions(b){
  iconEditing=b;const p=desktop.icons[b.id]||{};iconImage=p.image||'';
  $('bookmark-option-title').textContent=b.name;$('bookmark-option-status').textContent=status(b);
- $('bookmark-icon-url').value=iconImage.startsWith('data:')?'':iconImage;$('bookmark-icon-file').value='';$('bookmark-open-mode').value=p.open||'iframe';$('bookmark-option-dialog').showModal();
+ $('bookmark-icon-url').value=iconImage.startsWith('data:')?'':iconImage;$('bookmark-icon-file').value='';$('bookmark-option-dialog').showModal();
 }
 $('bookmark-icon-file').onchange=async()=>{try{iconImage=await readLocalImage($('bookmark-icon-file').files[0],128<<10);$('bookmark-icon-url').value='';}catch(e){showError(e.message);}};
 $('bookmark-icon-clear').onclick=()=>{iconImage='';$('bookmark-icon-url').value='';$('bookmark-icon-file').value='';};
 $('bookmark-option-form').onsubmit=async e=>{
  e.preventDefault();if(!iconEditing||!desktopReady||!bookmarksLoaded)return;
  if(desktopReadOnly){showError('桌面配置未成功读取，请刷新页面后再保存');return;}
- try{const raw=$('bookmark-icon-url').value.trim(),p={image:raw?imageURL(raw):iconImage.startsWith('data:')?iconImage:'',open:$('bookmark-open-mode').value};
+ try{const raw=$('bookmark-icon-url').value.trim(),p={image:raw?imageURL(raw):iconImage.startsWith('data:')?iconImage:'',open:'tab'};
  if(desktopEditing){desktop.icons[iconEditing.id]=p;}
  else{const next=cloneDesktop(desktop);next.icons[iconEditing.id]=p;desktop=await api('desktop','PUT',next);}
  $('bookmark-option-dialog').close();render();
@@ -443,7 +441,7 @@ function selectSection(index) {
   fields.forEach((field,i) => field.hidden = (i < 4 ? 0 : i === 4 ? 1 : 2) !== index);
   Array.from($('setting-tabs').children).forEach((tab,i) => tab.setAttribute('aria-pressed',String(i===index)));
 }
-['背景','布局','浏览与显示'].forEach((name,i) => {
+['背景','布局','显示'].forEach((name,i) => {
   $('setting-tabs').append(button(name,name,()=>selectSection(i)));
 });
 settings.addEventListener('cancel', e => {
@@ -498,15 +496,14 @@ function bookmarkActions(b, anchor, event) {
   const list = $('shortcut-list');
   list.replaceChildren();
   const actions = [
-    ['⌂','内嵌打开',()=>open(b.url,b)],
-    ['↗','新标签页打开',()=>window.open(b.url,'_blank','noopener,noreferrer')],
+    ['↗','新标签页打开',()=>open(b.url)],
     ['copy','复制网址',async()=>{
       try { await navigator.clipboard.writeText(b.url); note('已复制网址'); }
       catch { edit(b); $('url').select(); }
     }],
     ['edit','编辑书签',()=>edit(b)],
     ['▦','移动到分类',()=>{edit(b);$('category').select();}],
-    ['⚙','图标与打开方式',()=>openBookmarkOptions(b)],
+    ['⚙','自定义图标',()=>openBookmarkOptions(b)],
     ['◉','检测连接',()=>startScan([b])],
     ['trash','删除书签',()=>remove(b)]
   ];
