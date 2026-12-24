@@ -58,7 +58,7 @@ function themeDesktop(config = desktop){
 function activateBookmark(b){
  if(desktopEditing)return;
  if(desktop.icons[b.id]?.open==='tab'){window.open(b.url,'_blank','noopener,noreferrer');return;}
- open(b.url);
+ open(b.url,b);
 }
 function bookmarkIcon(b){
  const badge=el('span','','desktop-icon');
@@ -178,7 +178,8 @@ function renderDesktop(){
  reconcileDesktop();themeDesktop();
  dashboard.classList.toggle('desk-editing',desktopEditing);
  $('desktop-editbar').hidden=!desktopEditing||dashboard.hidden;
- $('quick-actions').hidden=desktopEditing||dashboard.hidden;
+ $('quick-actions').hidden=desktopEditing||Boolean(current);
+ syncDockVisibility();renderDock();
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
  $('desktop-settings').disabled=desktopSaving||desktopReadOnly;$('desktop-edit').disabled=desktopReadOnly;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
  renderGroups();
@@ -497,7 +498,7 @@ function bookmarkActions(b, anchor, event) {
   const list = $('shortcut-list');
   list.replaceChildren();
   const actions = [
-    ['⌂','内嵌打开',()=>open(b.url)],
+    ['⌂','内嵌打开',()=>open(b.url,b)],
     ['↗','新标签页打开',()=>window.open(b.url,'_blank','noopener,noreferrer')],
     ['copy','复制网址',async()=>{
       try { await navigator.clipboard.writeText(b.url); note('已复制网址'); }
