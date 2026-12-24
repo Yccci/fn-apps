@@ -23,25 +23,24 @@ function section(text,begin,end){
  return text.slice(a,b);
 }
 const launches=[],notices=[];
-const nodes=new Map([['address',{value:''}],['command-dialog',{open:false}]]);
+const nodes=new Map([['lookup',{value:''}]]);let renders=0;
 const ctx=vm.createContext({
  URL,assert,launches,notices,
  items:[{id:'a',name:'NAS',url:'http://192.168.1.10:8000/',category:'Local'},{id:'b',name:'Media',url:'https://media.example/',category:'Media'}],
  window:{open:(...args)=>launches.push(args)},note:s=>notices.push(s),
- $:id=>nodes.get(id),closeCommand(){nodes.get('command-dialog').open=false;},
- showCommand(){nodes.get('command-dialog').open=true;},renderCommand(){}
+ $:id=>nodes.get(id),pageStates:new Map(),renderLibrary(){renders++;}
 });
 const code=section(source,'function urlOf(','async function api(')
  +section(source,'// BEGIN SITE LAUNCH','// END SITE LAUNCH')
- +section(source,'function runCommand(','function edit(')
+ +section(source,'// BEGIN LIBRARY SEARCH','// END LIBRARY SEARCH')
  +section(desktop,'function activateBookmark(','function bookmarkIcon(');
 vm.runInContext(code+String.raw`
  activateBookmark(items[0]);
  assert.equal(launches[0][0],'http://192.168.1.10:8000/');
- runCommand('NAS');
- runCommand('media.example');
- runCommand('https://example.com/foo');
- runCommand('http://192.168.1.10:8000/');
+ submitLibrarySearch('NAS');
+ submitLibrarySearch('media.example');
+ submitLibrarySearch('https://example.com/foo');
+ submitLibrarySearch('http://192.168.1.10:8000/');
  open('https://webdock.example/app/webdock');
  assert.equal(launches.length,6);
  assert.equal(launches[2][0],'https://media.example/');
@@ -55,8 +54,25 @@ vm.runInContext(code+String.raw`
  open('javascript://example.com');
  assert.equal(launches.length,6);
  assert.equal(notices.length,3);
- runCommand('unknown search');
+ submitLibrarySearch('unknown search');
  assert.equal(launches.length,6);
- assert.equal($('command-dialog').open,true);
+ assert.equal($('lookup').value,'unknown search');
+ assert.equal(pageStates.get('library'),0);
 `,ctx);
-console.log('tab launch: DOM bindings, unified bookmark/search launch, secure target, URL validation passed');
+assert.equal(renders,1);
+assert.doesNotMatch(html+source+desktop,/command-dialog|command-results|quick-update-dot|id="quick-open"|showCommand|closeCommand|renderCommand|runCommand/);
+assert.match(html,/<dialog id="settings-dialog"[\s\S]*?id="update-open"[\s\S]*?<\/dialog>/);
+assert.match(desktop,/\$\('library-import'\)\.onclick = openImport/);
+const handlers={};
+const settings={open:true,getBoundingClientRect:()=>({left:600,right:1000,top:0,bottom:800}),addEventListener:(key,fn)=>{handlers[key]=fn},close(value){this.open=false;this.returnValue=value;}};
+const dismissButton={};
+const dismissContext=vm.createContext({settings,desktopSaving:false,$:()=>dismissButton});
+vm.runInContext(section(desktop,'// BEGIN SETTINGS DISMISS','// END SETTINGS DISMISS'),dismissContext);
+const inside={target:settings,clientX:750,clientY:50},outside={target:settings,clientX:200,clientY:50};
+handlers.pointerdown(inside);handlers.click(inside);assert.equal(settings.open,true);
+handlers.pointerdown(inside);handlers.click(outside);assert.equal(settings.open,true);
+handlers.pointerdown(outside);handlers.click(outside);assert.equal(settings.open,false);assert.equal(settings.returnValue,'cancel');
+settings.open=true;dismissContext.desktopSaving=true;
+handlers.pointerdown(outside);handlers.click(outside);assert.equal(settings.open,true);
+dismissContext.desktopSaving=false;dismissButton.onclick();assert.equal(settings.open,false);
+console.log('library launch, menu removal, updater placement and settings backdrop dismissal passed');
