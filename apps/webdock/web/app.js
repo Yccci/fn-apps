@@ -125,7 +125,7 @@ async function requestUpdate(path,method='POST'){
  }
  finally{updateBusy=false;}
 }
-$('update-open').onclick=()=>{$('settings-dialog').close('cancel');$('update-dialog').showModal();requestUpdate('update','GET');};
+$('update-open').onclick=()=>{if(typeof desktopSaving!=='undefined'&&desktopSaving)return;$('settings-dialog').close('cancel');$('update-dialog').showModal();requestUpdate('update','GET');};
 $('update-close').onclick=()=>$('update-dialog').close();
 $('update-check').onclick=()=>requestUpdate('update/check');
 $('update-verify').onclick=async()=>{
@@ -208,6 +208,7 @@ function paintAction(node, label, key = label) {
 paintAction($('fast-check'), '', '◉');
 $('fast-check').onclick = () => startScan(items);
 paintAction($('fast-settings'), '', '⚙');
+$('fast-settings').append($('settings-update-dot'));
 paintAction($('report-close'), '×');
 
 let onlyIssues = false;
