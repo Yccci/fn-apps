@@ -90,6 +90,7 @@ func launchRuntime(ctx context.Context,bin,ver,socket,data,allow,dir string)(*ru
  cmd.Stdout=os.Stdout;cmd.Stderr=os.Stderr
  cmd.SysProcAttr=&syscall.SysProcAttr{Pdeathsig:syscall.SIGKILL}
  if e:=cmd.Start();e!=nil{return nil,e}
+ log.Printf("runtime worker started: version=%s pid=%d",ver,cmd.Process.Pid)
  c:=&runtimeChild{cmd:cmd,done:make(chan error,1),version:ver}
  go func(){c.done<-cmd.Wait();close(c.done)}()
  return c,nil
@@ -119,7 +120,7 @@ func waitRuntime(ctx context.Context,c *runtimeChild,socket string,stable time.D
  for {
   select{
   case <-ctx.Done():return ctx.Err()
-  case <-c.done:return errors.New("worker exited")
+  case e:=<-c.done:return fmt.Errorf("worker exited: %v",e)
   case <-deadline.C:return errors.New("worker health check timed out")
   case <-tick.C:
    if runtimeHealthy(socket,c.version){
@@ -175,7 +176,8 @@ func superviseRuntime(ctx context.Context,base,socket,data,allow,dir string)erro
   if chosen.Hash==""{sel=runtimeSelection{Active:chosen}}else{sel=runtimeSelection{Active:chosen}}
   if e=writeRuntimeJSON(dir,"active.json",sel);e!=nil{return e}
  }
- cleanupRuntime(dir,sel.Active,sel.Previous)
+ // Do not clean candidate files here: the worker can accept an update as soon as its socket is ready.
+ // Cleanup is performed only after a completed switch or rollback.
  ticker:=time.NewTicker(500*time.Millisecond);defer ticker.Stop()
  for{
   select{
@@ -197,9 +199,12 @@ func superviseRuntime(ctx context.Context,base,socket,data,allow,dir string)erro
    var next runtimeCandidate
    if e=readRuntimeJSON(dir,"pending.json",&next);e!=nil{continue}
    path,pe:=runtimePath(dir,next)
-   if pe!=nil||!runtimeNewer(next.Version,chosen.Version)||verifyRuntimeFile(path,next)!=nil{
+   if pe==nil{pe=verifyRuntimeFile(path,next)}
+   if pe!=nil||!runtimeNewer(next.Version,chosen.Version){
+    log.Printf("candidate %s rejected: %v (running %s)",next.Version,pe,chosen.Version)
     _=os.Remove(pending);reportRuntime(dir,"failed",next.Version,"更新文件验证失败，旧版本继续运行");continue
    }
+   log.Printf("applying runtime %s -> %s",chosen.Version,next.Version)
    reportRuntime(dir,"applying",next.Version,"正在切换运行版本并检测启动状态")
    stopRuntime(child);child=nil
    candidate,ce:=start(next,3*time.Second)
