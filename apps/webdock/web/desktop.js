@@ -1,5 +1,6 @@
 'use strict';
 // Desktop configuration is separate from bookmark data. No external grid library.
+const MAX_DESKTOP_TILES=2000, MAX_DESKTOP_ROW=6000, AUTO_GROUP_LIMIT=80, GROUP_PAGE_SIZE=36;
 const desktopDefaults=()=>({schema:1,background:'mist',wallpaper:'',color:'#243c4d',blur:0,shade:20,opacity:74,radius:22,iconSize:52,gap:16,labels:true,dots:true,favicons:true,faviconMode:'auto',tiles:[],order:[],icons:{}});
 let desktop=desktopDefaults(),savedDesktop=null,savedLocalAppearance=null,desktopEditing=false,desktopReady=false,desktopSaving=false,desktopReadOnly=false,desktopDrag=null,iconEditing=null;
 const cloneDesktop=x=>JSON.parse(JSON.stringify(x));
@@ -10,15 +11,21 @@ function orderedBookmarks(rows){
  return [...rows].sort((a,b)=>(ranks.get(a.id)??1e6)-(ranks.get(b.id)??1e6));
 }
 function overlap(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
-function fits(t,used){return t.x>=0&&t.y>=0&&t.x+t.w<=6&&t.y<=660&&!used.some(u=>overlap(t,u));}
+function fits(t,used){return t.x>=0&&t.y>=0&&t.x+t.w<=6&&t.y<=MAX_DESKTOP_ROW&&!used.some(u=>overlap(t,u));}
 function firstCell(t,used){
- for(let y=0;y<=660;y++)for(let x=0;x<=6-t.w;x++){const p={...t,x,y};if(fits(p,used))return p;}
+ const cells=new Set();
+ for(const u of used)for(let y=u.y;y<u.y+u.h;y++)for(let x=u.x;x<u.x+u.w;x++)cells.add(y*6+x);
+ for(let y=0;y<=MAX_DESKTOP_ROW;y++)for(let x=0;x<=6-t.w;x++){
+  let free=true;
+  for(let yy=y;yy<y+t.h&&free;yy++)for(let xx=x;xx<x+t.w;xx++)if(cells.has(yy*6+xx)){free=false;break;}
+  if(free)return {...t,x,y};
+ }
  throw Error('桌面空间不足');
 }
 function placeTile(t,x,y){
  const old=cloneDesktop(desktop.tiles);
  try{
-  t.x=Math.max(0,Math.min(6-t.w,x));t.y=Math.max(0,Math.min(660,y));
+  t.x=Math.max(0,Math.min(6-t.w,x));t.y=Math.max(0,Math.min(MAX_DESKTOP_ROW,y));
   const used=[t];
   for(const other of desktop.tiles.filter(z=>z!==t&&!z.hidden).sort((a,b)=>a.y-b.y||a.x-b.x)){
    if(!fits(other,used))Object.assign(other,firstCell(other,used));
@@ -29,23 +36,30 @@ function placeTile(t,x,y){
 function addTile(kind,ref='',w=2,h=2){
  const existing=desktop.tiles.find(t=>t.kind===kind&&t.ref===ref);
  if(existing){if(existing.hidden){existing.hidden=false;placeTile(existing,existing.x,existing.y);}return existing;}
- if(desktop.tiles.length>=403)throw Error('组件数量已达上限');
+ if(desktop.tiles.length>=MAX_DESKTOP_TILES)throw Error('组件数量已达上限');
  const t={id:'t-'+(crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2)),kind,ref,x:0,y:0,w,h,hidden:false};
  Object.assign(t,firstCell(t,desktop.tiles.filter(z=>!z.hidden)));desktop.tiles.push(t);return t;
 }
 function reconcileDesktop(){
  const ids=new Set(items.map(b=>b.id)),groups=new Set(items.map(categoryOf));
  desktop.order=desktop.order.filter(id=>ids.has(id));
- for(const b of items)if(!desktop.order.includes(b.id))desktop.order.push(b.id);
+ const ordered=new Set(desktop.order);
+ for(const b of items)if(!ordered.has(b.id)){desktop.order.push(b.id);ordered.add(b.id);}
  desktop.tiles=desktop.tiles.filter(t=>t.kind==='status'?false:t.kind==='bookmark'?ids.has(t.ref):t.kind==='group'?groups.has(t.ref):true);
  if(!desktop.faviconMode){desktop.faviconMode='auto';desktop.favicons=true;}
  for(const id of Object.keys(desktop.icons))if(!ids.has(id))delete desktop.icons[id];
  const fresh=desktop.tiles.length===0;
- for(const kind of ['clock','search'])if(!desktop.tiles.some(t=>t.kind===kind)){
+ for(const kind of ['clock','search'])if(desktop.tiles.length<MAX_DESKTOP_TILES&&!desktop.tiles.some(t=>t.kind===kind)){
   const t=addTile(kind,'',kind==='clock'?6:kind==='search'?4:2,1);
   if(fresh&&kind==='search')placeTile(t,1,1);
  }
- for(const g of groups)if(!desktop.tiles.some(t=>t.kind==='group'&&t.ref===g))addTile('group',g,3,2);
+ const existingGroups=new Set(desktop.tiles.filter(t=>t.kind==='group').map(t=>t.ref));
+ for(const g of groups){
+  if(existingGroups.size>=AUTO_GROUP_LIMIT||desktop.tiles.length>=MAX_DESKTOP_TILES)break;
+  if(!existingGroups.has(g)){addTile('group',g,3,2);existingGroups.add(g);}
+ }
+ // Extra categories remain accessible via the paged overflow shelf and search.
+
 }
 function themeDesktop(config = desktop){
  dashboard.dataset.wall=config.background;
@@ -132,7 +146,7 @@ function editTileControls(t,head){
  controls.append(move,button('⚙','位置与尺寸',()=>openTileOptions(t)),button('×','隐藏组件',()=>{t.hidden=true;renderDesktop();}));
  head.append(controls);
 }
-function renderTile(t,rows){
+function renderTile(t,rowsByGroup,rowsByID){
  const node=el('article','','desk-tile tile-'+t.kind);
  node.style.setProperty('--x',String(t.x+1));node.style.setProperty('--y',String(t.y+1));node.style.setProperty('--w',String(t.w));node.style.setProperty('--h',String(t.h));
  const head=el('div','','tile-head');head.append(el('span',tileTitle(t),'tile-title'));editTileControls(t,head);node.append(head);
@@ -154,16 +168,20 @@ function renderTile(t,rows){
   form.onsubmit=e=>{e.preventDefault();runCommand(input.value.trim());};
   form.append(input,button('↵','打开地址或搜索',()=>form.requestSubmit(),'desk-action'));node.append(form);
  }else if(t.kind==='group'){
-  const body=el('div','','desk-apps');const bs=orderedBookmarks(rows.filter(b=>categoryOf(b)===t.ref));
-  for(const b of bs)body.append(bookmarkNode(b,t.ref));
+  const body=el('div','','desk-apps');const bs=rowsByGroup.get(t.ref)||[];
+  const pageKey='group:'+t.id+':'+Boolean($('search').value.trim());
+  const view=pageRows(pageKey,bs,GROUP_PAGE_SIZE);
+  const collapsed=node.classList.contains('desk-group-collapsed');
+  if(!collapsed)for(const b of view.rows)body.append(bookmarkNode(b,t.ref));
   if(!bs.length)body.append(el('small','没有匹配的书签'));
   if(desktopEditing){
    body.addEventListener('dragover',e=>{if(desktopDrag?.type==='bookmark'){e.preventDefault();e.stopPropagation();}});
    body.addEventListener('drop',e=>{if(desktopDrag?.type==='bookmark'){e.preventDefault();e.stopPropagation();const id=desktopDrag.id;desktopDrag=null;moveBookmark(id,'',t.ref);}});
   }
-  body.hidden=node.classList.contains('desk-group-collapsed');node.append(body);
+  body.hidden=collapsed;node.append(body);
+  if(!collapsed)appendPager(node,pageKey,bs.length,view,renderDesktop);
  }else if(t.kind==='bookmark'){
-  const b=rows.find(x=>x.id===t.ref);if(b)node.append(bookmarkNode(b,categoryOf(b)));
+  const b=rowsByID.get(t.ref);if(b)node.append(bookmarkNode(b,categoryOf(b)));
  }
  return node;
 }
@@ -172,8 +190,32 @@ function tickDesktop(){
  for(const n of grid.querySelectorAll('.desk-clock'))n.textContent=now.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});
  for(const n of grid.querySelectorAll('.desk-date'))n.textContent=now.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
 }
+let deskSearchTimer=null, lastDeskQuery='';
+function renderOverflow(rows,tiles,q){
+ const shelf=$('desktop-overflow');
+ shelf.replaceChildren();shelf.hidden=true;
+ if(desktopEditing)return;
+ const represented=new Set(tiles.filter(t=>t.kind==='group'&&(!t.hidden||!q&&!activeGroup)).map(t=>t.ref));
+ const independent=new Set(tiles.filter(t=>t.kind==='bookmark'&&!t.hidden).map(t=>t.ref));
+ const extra=rows.filter(b=>!represented.has(categoryOf(b))&&!independent.has(b.id));
+ if(!extra.length)return;
+ shelf.hidden=false;
+ shelf.append(el('h2',activeGroup||'其他书签'));
+ const body=el('div','','desk-apps overflow-apps');
+ const view=pageRows('overflow',extra,GROUP_PAGE_SIZE);
+ for(const b of view.rows)body.append(bookmarkNode(b,categoryOf(b)));
+ shelf.append(body);appendPager(shelf,'overflow',extra.length,view,renderDesktop);
+}
+function refreshBookmarkStatus(b){
+ for(const node of dashboard.querySelectorAll('[data-bookmark="'+b.id+'"]')){
+  const launch=node.querySelector('.desk-launch'),dot=node.querySelector('.desktop-dot'),r=results.get(b.id);
+  if(launch){launch.title=b.name+' · '+status(b);launch.setAttribute('aria-label',launch.title);}
+  if(dot){dot.className='desktop-dot '+(r?.state==='reachable'?'good':r&&r.state!=='checking'?'bad':'');dot.title=status(b);}
+ }
+}
 function renderDesktop(){
  if(!desktopReady||!bookmarksLoaded||gesture)return;
+ clearTimeout(deskSearchTimer);
  reconcileDesktop();themeDesktop();
  dashboard.classList.toggle('desk-editing',desktopEditing);
  $('desktop-editbar').hidden=!desktopEditing||dashboard.hidden;
@@ -181,7 +223,11 @@ function renderDesktop(){
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
  $('desktop-settings').disabled=desktopSaving||desktopReadOnly;$('desktop-edit').disabled=desktopReadOnly;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
  renderGroups();
- const q=$('search').value.trim().toLowerCase(),rows=items.filter(b=>!activeGroup||desktopEditing||q||categoryOf(b)===activeGroup).filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
+ const q=$('search').value.trim().toLowerCase();
+ if(q!==lastDeskQuery){lastDeskQuery=q;for(const key of pageStates.keys())if(key.startsWith('group:')||key==='overflow')pageStates.delete(key);}
+ const rows=orderedBookmarks(items.filter(b=>!activeGroup||desktopEditing||q||categoryOf(b)===activeGroup).filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q))));
+ const rowsByGroup=new Map(),rowsByID=new Map();
+ for(const b of rows){const g=categoryOf(b);if(!rowsByGroup.has(g))rowsByGroup.set(g,[]);rowsByGroup.get(g).push(b);rowsByID.set(b.id,b);}
  const focused=grid.querySelector('.desk-search input:focus'),selection=focused?[focused.selectionStart,focused.selectionEnd]:null;
  const animate = motionEnabled && !matchMedia('(prefers-reduced-motion: reduce)').matches;
  const previous = new Map();
@@ -191,7 +237,8 @@ function renderDesktop(){
  grid.dataset.group = activeGroup;
  grid.replaceChildren();
  const tiles=desktop.tiles.filter(t=>!t.hidden).sort((a,b)=>a.y-b.y||a.x-b.x);
- for(const t of tiles){if(!desktopEditing&&(q||activeGroup)&&((t.kind==='group'&&!rows.some(b=>categoryOf(b)===t.ref))||(t.kind==='bookmark'&&!rows.some(b=>b.id===t.ref))))continue;const node=renderTile(t,rows);grid.append(node);bindTile(node,t);}
+ for(const t of tiles){if(!desktopEditing&&(q||activeGroup)&&((t.kind==='group'&&!rowsByGroup.has(t.ref))||(t.kind==='bookmark'&&!rowsByID.has(t.ref))))continue;const node=renderTile(t,rowsByGroup,rowsByID);grid.append(node);bindTile(node,t);}
+ renderOverflow(rows,desktop.tiles,q);
  if(q && !rows.length && !desktopEditing) grid.append(el('p','没有匹配的书签，按回车打开网址','no-results'));
  if(!items.length)grid.append(button('＋ 添加第一个书签','添加书签',()=>edit(),'desk-empty'));
  if(selection){const input=grid.querySelector('.desk-search input');if(input){input.focus();input.setSelectionRange(...selection);}}
@@ -207,7 +254,7 @@ function renderDesktop(){
    }
  }
 }
-function renderSidebarOnly(){render();}
+function renderSidebarOnly(){clearTimeout(deskSearchTimer);deskSearchTimer=setTimeout(render,150);}
 function beginDesktop(){
  if(!desktopReady||!bookmarksLoaded||desktopSaving||desktopReadOnly)return;
  if(!desktopEditing){closeCommand();savedDesktop=cloneDesktop(desktop);savedLocalAppearance={motionEnabled,centeredDesktop};desktopEditing=true;renderDesktop();}
@@ -353,14 +400,22 @@ new ResizeObserver(()=>{
 function openAddTile(){
  const select=$('component-select');select.replaceChildren();
  for(const t of desktop.tiles.filter(t=>t.hidden)){const o=el('option',tileTitle(t));o.value='hidden:'+t.id;select.append(o);}
- for(const b of orderedBookmarks(items)){if(!desktop.tiles.some(t=>t.kind==='bookmark'&&t.ref===b.id)){const o=el('option','独立书签 · '+b.name);o.value='bookmark:'+b.id;select.append(o);}}
+ const groupTiles=new Set(desktop.tiles.filter(t=>t.kind==='group').map(t=>t.ref));
+ const bookmarkTiles=new Set(desktop.tiles.filter(t=>t.kind==='bookmark').map(t=>t.ref));
+ if(desktop.tiles.length<MAX_DESKTOP_TILES){
+  for(const g of new Set(items.map(categoryOf)))if(!groupTiles.has(g)){const o=el('option','分组 · '+g);o.value='group:'+g;select.append(o);}
+  for(const b of orderedBookmarks(items))if(!bookmarkTiles.has(b.id)){const o=el('option','独立书签 · '+b.name);o.value='bookmark:'+b.id;select.append(o);}
+ }
  if(!select.options.length){note('所有组件已显示');return;}$('component-dialog').showModal();
 }
 $('component-form').onsubmit=e=>{
- e.preventDefault();const [kind,id]=$('component-select').value.split(':');
- if(kind==='hidden'){const t=desktop.tiles.find(t=>t.id===id);if(t){t.hidden=false;placeTile(t,t.x,t.y);}}
- else if(kind==='bookmark')addTile('bookmark',id,1,1);
- $('component-dialog').close();renderDesktop();
+ e.preventDefault();const value=$('component-select').value,at=value.indexOf(':'),kind=value.slice(0,at),id=value.slice(at+1);
+ try{
+  if(kind==='hidden'){const t=desktop.tiles.find(t=>t.id===id);if(t){t.hidden=false;placeTile(t,t.x,t.y);}}
+  else if(kind==='bookmark')addTile('bookmark',id,1,1);
+  else if(kind==='group')addTile('group',id,3,2);
+  $('component-dialog').close();renderDesktop();
+ }catch(err){showError(err.message);}
 };
 $('component-close').onclick=()=>$('component-dialog').close();
 function readLocalImage(file,max){
@@ -477,9 +532,14 @@ function renderGroups() {
   dashboard.classList.toggle('filtered',!desktopEditing && !!(activeGroup || $('search').value.trim()));
   if (nav.hidden) { if (groups.length < 2) activeGroup=''; return; }
   nav.replaceChildren();
+  if(groups.length>60){
+   const select=document.createElement('select');select.setAttribute('aria-label','筛选书签分类');
+   for(const group of ['',...groups]){const option=el('option',group||'全部');option.value=group;select.append(option);}
+   select.value=activeGroup;select.onchange=()=>{activeGroup=select.value;pageStates.set('overflow',0);renderDesktop();};nav.append(select);return;
+  }
   for (const group of ['',...groups]) {
     const tab = button(group || '全部',group || '全部书签',()=>{
-      activeGroup = group;
+      activeGroup = group;pageStates.set('overflow',0);
       renderDesktop();
     });
     tab.textContent = group || '全部';
