@@ -1,6 +1,6 @@
 'use strict';
 const MAX_BOOKMARKS=10000, IMPORT_BATCH=250, PAGE_SIZE=100;
-const base='/app/webdock', $=id=>document.getElementById(id);let items=[], results=new Map(), editing='', busy=false;
+const base='/app/webdock', $=id=>document.getElementById(id);let items=[], folders=[], results=new Map(), editing='', busy=false;
 let noticeTimer=null;
 function note(s){$('notice').textContent=s;clearTimeout(noticeTimer);if(s)noticeTimer=setTimeout(()=>{$('notice').textContent='';},6500);}
 function urlOf(raw){let t=raw.trim();if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(t))t='https://'+t;const u=new URL(t);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('仅支持不含账号密码的 HTTP / HTTPS 地址');return u.href;}
@@ -13,7 +13,8 @@ function render(){
  if(typeof renderDesktop==='function')renderDesktop();
 }
 let bookmarksLoaded=false;
-async function load(){items=await api('bookmarks');bookmarksLoaded=true;render()}
+function applyLibrary(data){items=data.bookmarks;folders=data.folders;bookmarksLoaded=true;const ids=new Set(items.map(b=>b.id));for(const id of results.keys())if(!ids.has(id))results.delete(id);render();}
+async function load(){applyLibrary(await api('folders'))}
 let motionEnabled=true;
 try{motionEnabled=localStorage.getItem('webdock-motion')!=='0';}catch{}
 function applyLocalAppearance(){
@@ -57,12 +58,12 @@ function submitLibrarySearch(raw){
 }
 // END LIBRARY SEARCH
 function edit(b=null){
- $('known-groups').replaceChildren(...Array.from(new Set(items.map(x=>x.category).filter(Boolean)), name=>new Option(name,name)));
+ $('known-groups').replaceChildren(...folders.map(f=>new Option(f.name,f.name)));
 editing=b?.id||'';$('editTitle').textContent=b?'编辑书签':'新建书签';$('name').value=b?.name||'';$('url').value=b?.url||'';$('category').value=b?.category||'';$('editor').showModal();}
 async function remove(b){if(!await askUser('删除书签「'+b.name+'」？'))return;try{await api('bookmarks/'+b.id,'DELETE');results.delete(b.id);await load();note('书签已删除')}catch(e){note(e.message)}}
 function refreshCheck(b){if(typeof refreshBookmarkStatus==='function')refreshBookmarkStatus(b);refreshHealth();}
 async function check(b){if(results.get(b.id)?.state==='checking')return;results.set(b.id,{state:'checking'});refreshCheck(b);try{let r=await api('check','POST',{url:b.url});if(items.find(x=>x.id===b.id)?.url===b.url)results.set(b.id,r);}catch(e){if(items.some(x=>x.id===b.id && x.url===b.url)) results.set(b.id,{state:'failed'});note('检测失败：'+e.message)}refreshCheck(b)}
-$('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);showError(e.message)}};
+$('editform').onsubmit=async e=>{e.preventDefault();try{let b={name:$('name').value.trim(),url:urlOf($('url').value),category:$('category').value.trim()};b.folderId=folders.find(f=>f.name===b.category)?.id||'';await api(editing?'bookmarks/'+editing:'bookmarks',editing?'PUT':'POST',b);results.delete(editing);$('editor').close();await load();note('书签已保存')}catch(e){note(e.message);showError(e.message)}};
 $('cancel').onclick=()=>$('editor').close();
 function darkTheme(){return document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);}
 function syncThemeButton(){const dark=darkTheme();$('theme').dataset.dark=String(dark);const label=dark?'切换浅色主题':'切换深色主题';$('theme').title=label;$('theme').setAttribute('aria-label',label);}
