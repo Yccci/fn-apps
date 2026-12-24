@@ -1,8 +1,6 @@
 'use strict';
 const MAX_BOOKMARKS=10000, IMPORT_BATCH=250, PAGE_SIZE=100;
 const base='/app/webdock', $=id=>document.getElementById(id);let items=[], results=new Map(), editing='', busy=false;
-const collapsedGroups = new Set();
-try{const v=JSON.parse(localStorage.getItem('webdock-collapsed-groups')||'[]');if(Array.isArray(v))for(const x of v)if(typeof x==='string')collapsedGroups.add(x);}catch{}
 let noticeTimer=null;
 function note(s){$('notice').textContent=s;clearTimeout(noticeTimer);if(s)noticeTimer=setTimeout(()=>{$('notice').textContent='';},6500);}
 function urlOf(raw){let t=raw.trim();if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(t))t='https://'+t;const u=new URL(t);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('仅支持不含账号密码的 HTTP / HTTPS 地址');return u.href;}
