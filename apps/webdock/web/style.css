@@ -432,3 +432,10 @@ button:focus-visible, input:focus-visible, select:focus-visible {outline:3px sol
 }
 @keyframes slide-settings {from {transform:translateX(100%)} to {transform:translateX(0)}}
 @keyframes reveal-page {from {opacity:0} to {opacity:1}}
+
+#import-list {overflow:auto;max-height:42dvh}
+#import-list label {display:flex;gap:12px;align-items:center;padding:10px 4px;margin:0;border-bottom:1px solid var(--line);cursor:pointer}
+#import-list input {width:18px;height:18px;margin:0;flex:none;accent-color:var(--accent)}
+#import-list span {min-width:0;overflow-wrap:anywhere}
+#import-list small {display:block;color:var(--muted);font-size:12px}
+#import-info {color:var(--muted);font-size:13px}

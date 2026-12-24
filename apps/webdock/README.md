@@ -1,4 +1,4 @@
-# WebDock 网页工作台 · 0.4.1
+# WebDock 网页工作台 · 0.4.2
 
 fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、主题和 HEAD 检测。从 fnOS 桌面或应用中心点击 WebDock，在独立浏览器标签页打开（入口 type: url），仍通过 NAS 统一网关访问。应用内部通过 iframe 加载目标网页，不做反向代理。
 
@@ -45,3 +45,7 @@ iframe 使用 sandbox，仅允许脚本和表单，禁止直接加载 fnOS 同�
 ## 参考及状态
 
 官方文档索引 https://developer.fnnas.com/llms.txt 在原开发环境无法直接读取；参考同步镜像 https://github.com/ckcoding/fnnas-docs 和 https://github.com/FNOSP/fnos-developer-skill 。Native 统一网关兼容基线暂为 1.1.3100。CI 使用固定版本 fnpack 1.2.1（社区项目使用的官方二进制）；产物是测试包，非官方签名认证包。真实安装、升级、卸载及签名规则需进一步验证。
+
+## 导入 Edge 收藏夹
+
+在 Edge 收藏夹菜单中导出 HTML，在 WebDock 的快捷操作菜单选择“导入收藏夹”，选择文件并勾选条目。只读取标题、HTTP(S) 地址和文件夹路径，标题保留前 80 个字符，分类保留路径末尾 40 个字符。已有地址和文件内重复地址自动跳过。每个用户最多保存 200 条。文件在浏览器内解析，确认后逐条保存，若中断可以重新选择文件继续。

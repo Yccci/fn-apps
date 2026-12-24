@@ -208,6 +208,7 @@ function showError(message) {
 
 function paintAction(node, label, key = label) {
   const paths = {
+    'download':'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',
     'copy':'M9 9h12v12H9ZM15 6V3H3v12h3',
     'edit':'M4 16 17 3l4 4L8 20l-5 1ZM14 6l4 4',
     'trash':'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
@@ -319,3 +320,143 @@ $('report-close').onclick = () => $('report').close();
 $('exceptions').onclick = () => { onlyIssues = !onlyIssues; refreshHealth(); };
 $('retry').onclick = () => startScan(items.filter(hasIssue));
 $('scan').onclick = () => startScan(items);
+
+function parseEdgeFavorites(html, existing) {
+  // Template contents remain inert. Only text and validated URLs leave the template.
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const seen = new Set();
+  for (const item of existing) {
+    try { seen.add(urlOf(item.url)); } catch { seen.add(item.url); }
+  }
+  const rows = [];
+  let invalid = 0, duplicates = 0;
+  const encoder = new TextEncoder();
+  const shorten = (value,max) => Array.from(value.trim()).slice(0,max).join('');
+  const folders = new WeakMap();
+  for (const node of template.content.querySelectorAll('dl,a')) {
+    const parent = node.parentElement?.closest('dl');
+    const path = folders.get(parent) || '';
+    if (node.localName === 'dl') {
+      const heading = node.previousElementSibling;
+      const folder = heading?.localName === 'h3' ? heading.textContent.trim() : '';
+      folders.set(node, [path,folder].filter(Boolean).join(' / ').slice(-512));
+      continue;
+    }
+    const raw = node.getAttribute('href')?.trim() || '';
+    let url;
+    try {
+      if (!/^https?:\/\//i.test(raw)) throw Error();
+      url = urlOf(raw);
+      if (encoder.encode(url).length > 2048) throw Error();
+    } catch {
+      invalid++;
+      continue;
+    }
+    if (seen.has(url)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(url);
+    const name = shorten(node.textContent,80) || shorten(new URL(url).hostname,80);
+    const category = Array.from(path).slice(-40).join('').trim();
+    rows.push({name,url,category});
+  }
+  return {rows,duplicates,invalid};
+}
+
+const importDialog = $('imports');
+const importFile = $('html-file');
+const importList = $('import-list');
+let importing = false;
+let capacity = 0;
+let skipped = '';
+function selectedRows() {
+  return Array.from(importList.querySelectorAll('input:checked'));
+}
+function refreshSelection() {
+  const count = selectedRows().length;
+  $('import-info').textContent = skipped+'剩余 '+capacity+' 个名额，已选 '+count+' 条';
+  $('import-save').disabled = count === 0 || count > capacity;
+  $('import-save').textContent = '导入 '+count+' 条';
+}
+function selectRows(limit) {
+  importList.querySelectorAll('input').forEach((box,i)=>box.checked = i < limit);
+  refreshSelection();
+}
+$('pick-first').onclick = () => selectRows(capacity);
+$('pick-none').onclick = () => selectRows(0);
+importList.onchange = refreshSelection;
+$('import-close').onclick = () => importDialog.close();
+importDialog.oncancel = e => { if (importing) e.preventDefault(); };
+$('import-edge').onclick = () => {
+  closeCommand();
+  importFile.value = '';
+  importList.replaceChildren();
+  capacity = Math.max(0,200-items.length);
+  skipped = '';
+  refreshSelection();
+  importDialog.showModal();
+};
+function lockImport(locked) {
+  importing = locked;
+  for (const control of importDialog.querySelectorAll('button,input')) control.disabled = locked;
+}
+importFile.onchange = async () => {
+  const file = importFile.files[0];
+  if (!file) return;
+  importList.replaceChildren();
+  lockImport(true);
+  try {
+    if (file.size > 10*1024*1024) throw Error('文件超过 10 MB');
+    const existing = await api('bookmarks');
+    capacity = Math.max(0,200-existing.length);
+    const {rows,duplicates,invalid} = parseEdgeFavorites(await file.text(),existing);
+    skipped = '可导入 '+rows.length+' 条，重复 '+duplicates+' 条，无效或不支持 '+invalid+' 条。';
+    const fragment = document.createDocumentFragment();
+    for (const item of rows) {
+      const label = el('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.bookmark = item;
+      const text = el('span',item.name);
+      text.append(el('small',(item.category || '未分类')+' · '+item.url));
+      label.append(box,text);
+      fragment.append(label);
+    }
+    importList.append(fragment);
+    selectRows(capacity);
+  } catch (error) {
+    $('import-info').textContent = error.message;
+    importFile.value = '';
+  } finally {
+    lockImport(false);
+    $('import-save').disabled = !selectedRows().length;
+  }
+};
+$('import-save').onclick = async () => {
+  const boxes = selectedRows();
+  if (importing || !boxes.length || boxes.length > capacity) return;
+  lockImport(true);
+  let saved = 0;
+  try {
+    for (const box of boxes) {
+      $('import-info').textContent = '正在导入 '+(saved+1)+' / '+boxes.length;
+      await api('bookmarks','POST',box.bookmark);
+      saved++;
+    }
+    await load();
+    importDialog.close();
+    note('已导入 '+saved+' 条书签');
+  } catch (error) {
+    try { await load(); } catch {}
+    importList.replaceChildren();
+    importFile.value = '';
+    $('import-info').textContent = '已确认写入 '+saved+' 条。'+error.message+'，重新选择文件可跳过已导入的网址。';
+  } finally {
+    lockImport(false);
+    $('import-save').disabled = true;
+  }
+};
+
+paintAction($('import-edge'),'导入收藏夹','download');
