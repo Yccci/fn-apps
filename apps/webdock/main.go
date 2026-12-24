@@ -169,6 +169,10 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 403, "request header required")
 			return
 		}
+		if p == "/api/runtime-health" && r.Method=="GET" {
+			reply(w,200,map[string]any{"version":currentVersion(),"abi":runtimeABI})
+			return
+		}
 		if p == "/api/desktop" {
 			a.desktopAPI(w,r,uid)
 			return
@@ -456,7 +460,18 @@ func main() {
 	allow := flag.String("allow-file", "", "administrator LAN allowlist")
 	dev := flag.Bool("dev", false, "local development only")
 	health := flag.Bool("health", false, "check socket")
+	supervise := flag.Bool("supervise",false,"run fixed FPK supervisor")
+	runtimeDir := flag.String("runtime-dir","","private runtime directory")
+	versionOnly := flag.Bool("version",false,"print version")
 	flag.Parse()
+	if *versionOnly {fmt.Println(currentVersion());return}
+	if *supervise {
+		if *dev||*socket==""||*data==""||*runtimeDir=="" {log.Fatal("invalid supervisor arguments")}
+		base,e:=os.Executable();if e!=nil{log.Fatal(e)}
+		ctx,stop:=signal.NotifyContext(context.Background(),syscall.SIGTERM,syscall.SIGINT);defer stop()
+		if e=superviseRuntime(ctx,base,*socket,*data,*allow,*runtimeDir);e!=nil{log.Fatal(e)}
+		return
+	}
 	if *health {
 		c, e := net.DialTimeout("unix", *socket, time.Second)
 		if e != nil {
@@ -472,6 +487,7 @@ func main() {
 		log.Fatal(e)
 	}
 	a := &App{store: Store{dir: *data}, allowFile: *allow, slots: make(chan struct{}, 4), tokens: map[string]time.Time{}, dev: *dev, updates: newUpdater()}
+	if !*dev && *runtimeDir!="" {a.updates.dir=*runtimeDir}
 	var l net.Listener
 	var e error
 	if *dev {
