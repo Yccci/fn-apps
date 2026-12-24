@@ -17,16 +17,14 @@ function render(){
 }
 let bookmarksLoaded=false;
 async function load(){items=await api('bookmarks');bookmarksLoaded=true;render()}
-let motionEnabled=true,centeredDesktop=false;
-try{motionEnabled=localStorage.getItem('webdock-motion')!=='0';centeredDesktop=localStorage.getItem('webdock-centered')==='1';}catch{}
+let motionEnabled=true;
+try{motionEnabled=localStorage.getItem('webdock-motion')!=='0';}catch{}
 function applyLocalAppearance(){
  document.documentElement.classList.toggle('no-motion',!motionEnabled);
- $('dashboard').classList.toggle('desk-centered',centeredDesktop);
 }
 // BEGIN SITE LAUNCH
 function open(raw){
  try{
-  if(typeof desktopEditing!=='undefined'&&desktopEditing){note('请先保存或取消桌面布局编辑');return;}
   const url=urlOf(raw);
   // Keep the click/submit handler synchronous to retain browser user activation.
   // Never pass opener access or a referrer to the target site.
@@ -101,14 +99,13 @@ $('theme').onclick=()=>{document.documentElement.dataset.theme=darkTheme()?'ligh
 try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}
 syncThemeButton();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeButton);
 $('quick-open').onclick=showCommand;$('command-close').onclick=closeCommand;
-$('clear-search').onclick=()=>{$('lookup').value='';$('search').value='';closeCommand();render();};
-$('dashboard').addEventListener('contextmenu',e=>{if(!e.target.closest('button,input,textarea,.desk-tile')&&!(typeof desktopEditing!=='undefined'&&desktopEditing)){e.preventDefault();showCommand();}});
+$('clear-search').onclick=()=>{$('lookup').value='';$('lookup').value='';pageStates.set('library',0);closeCommand();render();};
+$('dashboard').addEventListener('contextmenu',e=>{if(!e.target.closest('button,input,textarea,.desk-tile')){e.preventDefault();showCommand();}});
 document.addEventListener('keydown',e=>{
  const typing=e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable=true]');
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]:not(#command-dialog)')){e.preventDefault();showCommand();return;}
  if(typing||document.querySelector('dialog[open]'))return;
- if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const input=$('library').hidden ? $('dashboard').querySelector('.desk-search input') : $('lookup');if(input)input.focus();else showCommand();}
- if(e.altKey&&e.key.toLowerCase()==='e'){e.preventDefault();$('desktop-edit').click();}
+ if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();const input=$('lookup');if(input)input.focus();else showCommand();}
 });
 applyLocalAppearance();
 const initialBookmarks=load().catch(e=>note('无法读取书签：'+e.message));
@@ -165,7 +162,6 @@ $('update-open').onclick=()=>{closeCommand();$('update-dialog').showModal();requ
 $('update-close').onclick=()=>$('update-dialog').close();
 $('update-check').onclick=()=>requestUpdate('update/check');
 $('update-verify').onclick=async()=>{
- if(typeof desktopEditing!=='undefined'&&desktopEditing){showError('请先保存或取消桌面布局编辑，再更新软件。');return;}
  if(!await askUser('下载并安装新版本？应用将短暂重启，启动失败会自动回滚。'))return;
  updateTarget=$('update-current').textContent.split(' / 最新 v')[1]||'pending';
  updateDeadline=Date.now()+180000;
@@ -242,14 +238,12 @@ function paintAction(node, label, key = label) {
   node.replaceChildren(svg, label.startsWith(symbol) ? label.slice(symbol.length).trim() : label);
 }
 
-for (const control of document.querySelectorAll('#command-close, .command-actions button:not(#update-open), #update-open span:first-child, #desktop-add, #edit-appearance')) {
+for (const control of document.querySelectorAll('#command-close, .command-actions button:not(#update-open), #update-open span:first-child')) {
   paintAction(control, control.textContent);
 }
 paintAction($('fast-add'), '添加书签', '＋');
 paintAction($('fast-check'), '', '◉');
-paintAction($('fast-layout'), '', '▦');
 $('fast-add').onclick = () => $('desktop-new').click();
-$('fast-layout').onclick = () => $('desktop-edit').click();
 $('fast-check').onclick = () => startScan(items);
 paintAction($('fast-settings'), '', '⚙');
 $('fast-settings').onclick = () => $('desktop-settings').click();
