@@ -31,3 +31,12 @@ func TestDesktopIsolation(t *testing.T){
  }
  if w:=call("GET","","",false);w.Code!=401{t.Fatal(w.Code)}
 }
+
+func TestDefaultWebsiteIcons(t *testing.T) {
+ p:=defaultDesktop()
+ if !p.Favicons||p.FaviconMode!="auto"{t.Fatal("website icons must default to enabled")}
+ p.Favicons=false;p.FaviconMode="off"
+ if e:=validateDesktop(p);e!=nil{t.Fatal(e)}
+ p.FaviconMode="invalid"
+ if e:=validateDesktop(p);e==nil{t.Fatal("invalid favicon mode accepted")}
+}
