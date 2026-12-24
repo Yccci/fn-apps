@@ -14,6 +14,7 @@ cp -a package/. "$stage/webdock/"
 sed -i "s/^platform=.*/platform=$platform/" "$stage/webdock/manifest"
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$stage/webdock/app/webdock" .
 chmod +x "$stage/webdock/app/webdock" "$stage/webdock/cmd/"*
+cp "$stage/webdock/app/webdock" "$root/dist/webdock-$version-linux-$arch"
 (cd "$stage/webdock" && fnpack build "$@")
 shopt -s nullglob
 files=("$stage/webdock/"*.fpk); ((${#files[@]}==1)) || { echo 'Expected one FPK; inspect fnpack version/output' >&2; exit 1; }
