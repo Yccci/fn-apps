@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -24,6 +25,9 @@ var updateManifest string
 
 const releaseRepo = "Yccci/fn-apps"
 const maxUpdateBytes = 64 << 20
+
+// Set only by integration test builds; production reads the embedded Manifest.
+var runtimeVersionOverride string
 
 type version [3]uint64
 
@@ -43,6 +47,7 @@ func newer(a, b version) bool {
 	return false
 }
 func currentVersion() string {
+	if runtimeVersionOverride!="" {return runtimeVersionOverride}
 	for _, line := range strings.Split(updateManifest, "\n") {
 		if strings.HasPrefix(line, "version=") {
 			return strings.TrimSpace(strings.TrimPrefix(line, "version="))
@@ -125,6 +130,9 @@ type updateState struct {
 	Message string `json:"message"`
 	CanInstall bool `json:"canInstall"`
 	CanVerify bool `json:"canVerify"`
+	InstallState string `json:"installState"`
+	InstallTarget string `json:"installTarget"`
+	InstallMessage string `json:"installMessage"`
 	Admin bool `json:"admin"`
 	Bytes int64 `json:"bytes"`
 	Total int64 `json:"total"`
@@ -135,6 +143,7 @@ type updater struct {
 	s updateState
 	pkg, sums releaseAsset
 	lastStart time.Time
+	dir string
 }
 func newUpdater() *updater {
 	return &updater{s:updateState{Current:currentVersion(),Arch:runtime.GOARCH,State:"idle"}}
@@ -143,12 +152,15 @@ func (u *updater) snapshot(admin bool) updateState {
 	u.mu.Lock();defer u.mu.Unlock()
 	s:=u.s
 	s.Admin=admin
-	s.CanVerify=s.CanVerify&&admin
+	s.CanVerify=false
+	r:=runtimeResultOf(u.dir)
+	s.InstallState=r.State;s.InstallTarget=r.Target;s.InstallMessage=r.Message
+	s.CanInstall=s.CanInstall&&admin&&r.State!="applying"
 	return s
 }
 func (u *updater) startCheck() {
 	u.mu.Lock()
-	if u.s.State=="checking" || u.s.State=="verifying" || time.Since(u.lastStart)<15*time.Second {u.mu.Unlock();return}
+	if u.s.State=="checking" || u.s.State=="downloading" || u.s.State=="applying" || time.Since(u.lastStart)<15*time.Second {u.mu.Unlock();return}
 	u.lastStart=time.Now()
 	u.s=updateState{Current:currentVersion(),Arch:runtime.GOARCH,State:"checking"}
 	u.pkg,u.sums=releaseAsset{},releaseAsset{}
@@ -185,16 +197,17 @@ func (u *updater) check() {
 	u.s.State="available"
 	notes:=[]rune(best.Body);if len(notes)>6000{notes=notes[:6000]}
 	u.s.Notes=string(notes)
-	u.s.Message="发现新版本；当前未接入经过验证的 fnOS 自动安装接口"
-	name:="webdock-"+u.s.Latest+"-"+u.s.Arch+".fpk"
+	u.s.Message="发现新版本"
+	name:="webdock-"+u.s.Latest+"-linux-"+u.s.Arch
 	if u.s.Arch!="amd64"&&u.s.Arch!="arm64"{u.s.Message+="；不支持当前架构";return}
 	for _,a:=range best.Assets{
 		if validDownload(a,best.Tag,name,maxUpdateBytes){u.pkg=a}
 		if validDownload(a,best.Tag,"SHA256SUMS",64<<10){u.sums=a}
 	}
-	u.s.CanVerify=u.pkg.URL!=""&&u.sums.URL!=""
 	u.s.Total=u.pkg.Size
-	if !u.s.CanVerify{u.s.Message+="；缺少匹配安装包或校验文件"}
+	u.s.CanInstall=u.dir!=""&&u.pkg.URL!=""&&u.sums.URL!=""&&validGitHubDigest(u.pkg.Digest)
+	if u.dir=="" {u.s.Message+="；当前运行方式不支持二进制更新"}
+	if u.pkg.URL==""||u.sums.URL==""||!validGitHubDigest(u.pkg.Digest){u.s.Message+="；缺少匹配的二进制或 GitHub SHA256 摘要"}
 }
 func expectedHash(data []byte, name string) (string,error) {
 	found:=""
@@ -213,49 +226,63 @@ func (p *updateProgress) Write(b []byte)(int,error){
 	p.n+=int64(len(b));p.u.mu.Lock();p.u.s.Bytes=p.n;p.u.mu.Unlock()
 	return len(b),nil
 }
-func (u *updater) startVerify(dir string) error {
-	u.mu.Lock()
-	if u.s.State!="available"&&u.s.State!="verify_error" {u.mu.Unlock();return errors.New("没有可校验的新版本或任务正在执行")}
-	if !u.s.CanVerify {u.mu.Unlock();return errors.New("缺少安装包或校验文件")}
-	pkg,sums:=u.pkg,u.sums
-	u.s.State="verifying";u.s.Bytes=0;u.s.Message="正在下载并校验安装包（不会安装）"
-	u.mu.Unlock()
-	go func(){
-		e:=u.verify(dir,pkg,sums)
-		u.mu.Lock();defer u.mu.Unlock()
-		if e!=nil{u.s.State="verify_error";u.s.Message=e.Error();return}
-		u.s.State="verified";u.s.Message="SHA256 校验通过；自动安装接口未确认，更新已安全停止，临时安装包已清理"
-	}()
-	return nil
+func validGitHubDigest(s string) bool {
+ if !strings.HasPrefix(s,"sha256:"){return false}
+ h:=strings.TrimPrefix(s,"sha256:")
+ b,e:=hex.DecodeString(h);return e==nil&&len(b)==32&&strings.ToLower(h)==h
 }
-func (u *updater) verify(dir string,pkg,sums releaseAsset) error {
-	ctx,cancel:=context.WithTimeout(context.Background(),2*time.Minute);defer cancel()
-	c:=updateHTTP();defer c.CloseIdleConnections()
-	res,e:=updateGet(ctx,c,sums.URL);if e!=nil{return e}
-	data,e:=limitedBody(res.Body,64<<10);res.Body.Close();if e!=nil{return e}
-	want,e:=expectedHash(data,pkg.Name);if e!=nil{return e}
-	if pkg.Digest!=""&&pkg.Digest!="sha256:"+want{return errors.New("GitHub 摘要与 SHA256SUMS 不一致")}
-	// Only a private temporary file, never exposed to the browser or installer.
-	f,e:=os.CreateTemp(dir,".update-*.fpk");if e!=nil{return errors.New("无法创建临时更新文件")}
-	defer os.Remove(f.Name());defer f.Close()
-	res,e=updateGet(ctx,c,pkg.URL);if e!=nil{return e};defer res.Body.Close()
-	h:=sha256.New()
-	n,e:=io.Copy(io.MultiWriter(f,h,&updateProgress{u:u}),io.LimitReader(res.Body,pkg.Size+1))
-	if e!=nil{return errors.New("安装包下载失败")}
-	if n!=pkg.Size||hex.EncodeToString(h.Sum(nil))!=want{return errors.New("安装包大小或 SHA256 不匹配")}
-	if e=f.Sync();e!=nil{return errors.New("临时安装包写入失败")}
-	return nil
+func (u *updater) startInstall() error {
+ u.mu.Lock()
+ if u.dir==""||!u.s.CanInstall|| (u.s.State!="available"&&u.s.State!="install_error"){u.mu.Unlock();return errors.New("没有可安装的新版本或当前不支持自动更新")}
+ if runtimeResultOf(u.dir).State=="applying"{u.mu.Unlock();return errors.New("更新正在执行")}
+ pkg,sums,target,dir:=u.pkg,u.sums,u.s.Latest,u.dir
+ u.s.State="downloading";u.s.Bytes=0;u.s.Message="正在下载并验证新版本"
+ u.mu.Unlock()
+ go func(){
+  e:=u.stage(dir,pkg,sums,target)
+  u.mu.Lock();defer u.mu.Unlock()
+  if e!=nil{u.s.State="install_error";u.s.Message=e.Error();return}
+  u.s.State="applying";u.s.Message="校验通过，正在重启应用"
+ }()
+ return nil
+}
+func (u *updater) stage(dir string,pkg,sums releaseAsset,target string) error {
+ ctx,cancel:=context.WithTimeout(context.Background(),2*time.Minute);defer cancel()
+ c:=updateHTTP();defer c.CloseIdleConnections()
+ res,e:=updateGet(ctx,c,sums.URL);if e!=nil{return e}
+ data,e:=limitedBody(res.Body,64<<10);res.Body.Close();if e!=nil{return e}
+ want,e:=expectedHash(data,pkg.Name);if e!=nil{return e}
+ if !validGitHubDigest(pkg.Digest)||pkg.Digest!="sha256:"+want{return errors.New("GitHub 摘要与 SHA256SUMS 不一致")}
+ candidate:=runtimeCandidate{Version:target,Hash:want,Size:pkg.Size}
+ path,e:=runtimePath(dir,candidate);if e!=nil{return e}
+ f,e:=os.CreateTemp(dir,".download-");if e!=nil{return errors.New("无法创建临时更新文件")}
+ defer os.Remove(f.Name());defer f.Close()
+ res,e=updateGet(ctx,c,pkg.URL);if e!=nil{return e};defer res.Body.Close()
+ h:=sha256.New()
+ n,e:=io.Copy(io.MultiWriter(f,h,&updateProgress{u:u}),io.LimitReader(res.Body,pkg.Size+1))
+ if e!=nil{return errors.New("二进制下载失败")}
+ if n!=pkg.Size||hex.EncodeToString(h.Sum(nil))!=want{return errors.New("二进制大小或 SHA256 不匹配")}
+ if e=f.Chmod(0700);e!=nil{return e}
+ if e=f.Sync();e!=nil{return e}
+ if e=f.Close();e!=nil{return e}
+ if e=verifyRuntimeFile(f.Name(),candidate);e!=nil{return e}
+ if e=os.Rename(f.Name(),path);e!=nil{return e}
+ reportRuntime(dir,"applying",target,"下载校验完成，正在等待运行管理器")
+ if e=writeRuntimeJSON(dir,"pending.json",candidate);e!=nil{
+  reportRuntime(dir,"failed",target,"无法提交更新任务");_ = os.Remove(path);return e
+ }
+ return nil
 }
 func (a *App) updateAPI(w http.ResponseWriter,r *http.Request,p string,admin bool) {
-	if a.updates==nil {fail(w,503,"更新服务不可用");return}
-	switch {
-	case p=="/api/update"&&r.Method=="GET":
-	case p=="/api/update/check"&&r.Method=="POST":
-		a.updates.startCheck()
-	case p=="/api/update/verify"&&r.Method=="POST":
-		if !admin {fail(w,403,"仅 NAS 管理员可以校验更新包");return}
-		if e:=a.updates.startVerify(a.store.dir);e!=nil{fail(w,409,e.Error());return}
-	default: http.NotFound(w,r);return
-	}
-	reply(w,200,a.updates.snapshot(admin))
+ if a.updates==nil {fail(w,503,"更新服务不可用");return}
+ switch {
+ case p=="/api/update"&&r.Method=="GET":
+ case p=="/api/update/check"&&r.Method=="POST":
+  a.updates.startCheck()
+ case p=="/api/update/install"&&r.Method=="POST":
+  if !admin {fail(w,403,"仅 NAS 管理员可以更新应用");return}
+  if e:=a.updates.startInstall();e!=nil{fail(w,409,e.Error());return}
+ default: http.NotFound(w,r);return
+ }
+ reply(w,200,a.updates.snapshot(admin))
 }
