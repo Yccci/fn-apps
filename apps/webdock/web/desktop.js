@@ -76,7 +76,7 @@ function refreshBookmarkStatus(b){
 function renderDesktop(){
  if(!desktopReady||!bookmarksLoaded)return;
  reconcileDesktop();themeDesktop();
- $('fast-settings').disabled=desktopSaving||desktopReadOnly;
+ $('fast-settings').disabled=desktopSaving;
  renderLibrary();
 }
 function readLocalImage(file,max){
@@ -90,7 +90,8 @@ function imageURL(value){if(!value)return '';if(value.startsWith('data:image/'))
 const settingKeys=['background','color','blur','shade','opacity','radius','iconSize','gap','dots','favicons'];
 let settingWallpaper='';
 function openSettings(){
- if (!desktopReady || desktopSaving || desktopReadOnly) return;
+ if (!desktopReady || desktopSaving) return;
+ $('settings-form').querySelector('button.primary').disabled=desktopReadOnly;
  selectSection(0);
  for(const k of settingKeys){const input=$('pref-'+k);if(input.type==='checkbox')input.checked=desktop[k];else input.value=desktop[k];}
  $('pref-motion').checked=motionEnabled;
@@ -136,7 +137,7 @@ $('bookmark-option-check').onclick=()=>{$('bookmark-option-dialog').close();if(i
 $('bookmark-option-delete').onclick=()=>{$('bookmark-option-dialog').close();if(iconEditing)remove(iconEditing);};
 $('fast-settings').onclick=openSettings;
 $('desktop-wallpaper').onerror=()=>{$('desktop-wallpaper').hidden=true;note('壁纸加载失败，已显示备用背景');};
-(async()=>{try{desktop=await api('desktop');await initialBookmarks;desktopReady=true;render();}catch(e){note('无法读取桌面配置：'+e.message);desktopReady=true;desktopReadOnly=true;desktop=desktopDefaults();await initialBookmarks;render();$('fast-settings').disabled=true;}})();
+(async()=>{try{desktop=await api('desktop');await initialBookmarks;desktopReady=true;render();}catch(e){note('无法读取桌面配置：'+e.message);desktopReady=true;desktopReadOnly=true;desktop=desktopDefaults();await initialBookmarks;render();}})();
 
 function syncSettingRanges(){for(const o of document.querySelectorAll('output[data-for]')){const input=$(o.dataset.for);o.value=input.value;}}
 for(const input of $('settings-dialog').querySelectorAll('input[type=range]'))input.addEventListener('input',syncSettingRanges);
