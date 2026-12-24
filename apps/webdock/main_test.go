@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -71,4 +72,26 @@ func TestCRUD(t *testing.T) {
 	if w = call("GET", p, "1000", "", true); strings.TrimSpace(w.Body.String()) != "[]" {
 		t.Fatal(w.Body.String())
 	}
+}
+
+func TestBookmarkCapacityAndBatchImport(t *testing.T) {
+ a:=&App{store:Store{dir:t.TempDir()}}
+ call:=func(method,path,uid,body string)*httptest.ResponseRecorder{
+  r:=httptest.NewRequest(method,prefix+path,strings.NewReader(body));r.Header.Set("X-Trim-Userid",uid);r.Header.Set("X-WebDock-Request","1")
+  w:=httptest.NewRecorder();a.ServeHTTP(w,r);return w
+ }
+ rows:=make([]Bookmark,0,maxBookmarks)
+ for i:=0;i<maxBookmarks-2;i++{rows=append(rows,Bookmark{ID:newID(),Name:"Saved",URL:"https://example.com/"+strconv.Itoa(i)})}
+ if e:=a.store.write("1000",rows);e!=nil{t.Fatal(e)}
+ path:="/api/bookmarks/import"
+ valid:=`[{"name":"A","url":"https://a.example/"},{"name":"A duplicate","url":"https://a.example/"},{"name":"B","url":"https://b.example/"}]`
+ if w:=call("POST",path,"1000",valid);w.Code!=200{t.Fatal(w.Code,w.Body.String())}
+ got,e:=a.store.read("1000");if e!=nil||len(got)!=maxBookmarks{t.Fatal(len(got),e)}
+ if w:=call("POST","/api/bookmarks","1000",`{"name":"Full","url":"https://full.example/"}`);w.Code!=409{t.Fatal(w.Code)}
+ if w:=call("POST",path,"1000",`[{"name":"Full","url":"https://full.example/"}]`);w.Code!=409{t.Fatal(w.Code)}
+ if w:=call("POST",path,"1000",valid);w.Code!=200{t.Fatal("duplicate retry",w.Code,w.Body.String())}
+ if w:=call("POST",path,"1001",`[{"name":"Valid","url":"https://valid.example/"},{"name":"Invalid","url":"file:///etc/passwd"}]`);w.Code!=400{t.Fatal(w.Code)}
+ other,e:=a.store.read("1001");if e!=nil||len(other)!=0{t.Fatal("invalid batch partially committed")}
+ if w:=call("POST",path,"1001",valid);w.Code!=200{t.Fatal(w.Code,w.Body.String())}
+ other,e=a.store.read("1001");if e!=nil||len(other)!=2{t.Fatal(len(other),e)}
 }
