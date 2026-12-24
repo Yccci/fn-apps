@@ -84,3 +84,20 @@ $('update-check').onclick=()=>requestUpdate('update/check');
 $('update-verify').onclick=()=>{if(confirm('从 GitHub 下载并校验此版本安装包？当前不会安装，校验完成后会清理临时文件。'))requestUpdate('update/verify');};
 // One check when the page opens; status polling only while a task is active.
 requestUpdate('update/check');
+
+// Keep the page and its iframe mounted; only the sidebar visibility changes.
+const sidebarStorageKey='webdock-sidebar-collapsed';
+let sidebarCollapsed=false;
+try{sidebarCollapsed=localStorage.getItem(sidebarStorageKey)==='1';}catch{}
+function setSidebarCollapsed(collapsed,save=false){
+  sidebarCollapsed=Boolean(collapsed);
+  $('sidebar').hidden=sidebarCollapsed;
+  const toggle=$('sidebar-toggle');
+  const label=sidebarCollapsed?'展开左侧面板':'收起左侧面板';
+  toggle.setAttribute('aria-expanded',String(!sidebarCollapsed));
+  toggle.setAttribute('aria-label',label);
+  toggle.title=label;
+  if(save){try{localStorage.setItem(sidebarStorageKey,sidebarCollapsed?'1':'0');}catch{}}
+}
+$('sidebar-toggle').onclick=()=>setSidebarCollapsed(!sidebarCollapsed,true);
+setSidebarCollapsed(sidebarCollapsed);
