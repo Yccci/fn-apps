@@ -36,6 +36,10 @@ func TestFolderLibraryLifecycle(t *testing.T){
  v=act(uid,map[string]string{"action":"edit","id":source,"name":"Server","icon":"server"},200)
  if v.Bookmarks[0].ID!=id1||v.Bookmarks[0].FolderID!=source||v.Bookmarks[0].Category!="Server"||v.Folders[0].Icon!="server"{t.Fatal("rename",v)}
  act(uid,map[string]string{"action":"edit","id":source,"name":"Other","icon":"folder"},409)
+ act(uid,map[string]string{"action":"edit","id":source,"name":"Server","icon":"server","image":"javascript:alert(1)"},400)
+ v=act(uid,map[string]string{"action":"edit","id":source,"name":"Server","icon":"server","image":"https://example.com/icon.png"},200)
+ if v.Folders[0].Image!="https://example.com/icon.png"{t.Fatal("custom icon not saved")}
+ if read(uid).Folders[0].Image!=v.Folders[0].Image{t.Fatal("custom icon not persisted")}
  v=act(uid,map[string]string{"action":"create","name":"Empty","icon":"star"},200);empty:=v.ID
  if len(v.Folders)!=3||len(v.Bookmarks)!=3||empty==""{t.Fatal("empty folder",v)}
  if len(read("1001").Folders)!=0{t.Fatal("isolation")}
