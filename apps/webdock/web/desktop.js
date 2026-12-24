@@ -5,6 +5,9 @@ let desktop=desktopDefaults(),desktopReady=false,desktopSaving=false,desktopRead
 const cloneDesktop=x=>JSON.parse(JSON.stringify(x));
 const dashboard=$('dashboard');
 function categoryOf(b){return b.category||'未分类';}
+const UNCATEGORIZED='uncategorized';
+function folderKey(b){return b.folderId||UNCATEGORIZED;}
+function folderName(key){return key===UNCATEGORIZED?'未分类':folders.find(f=>f.id===key)?.name||'';}
 function orderedBookmarks(rows){
  const ranks=new Map(desktop.order.map((id,i)=>[id,i]));
  return [...rows].sort((a,b)=>(ranks.get(a.id)??1e6)-(ranks.get(b.id)??1e6));
@@ -239,7 +242,7 @@ function rememberDensity() {
 $('library-import').onclick = openImport;
 $('library-add').onclick = () => {
   edit();
-  if (selectedFolder && selectedFolder !== '未分类') $('category').value = selectedFolder;
+  if (selectedFolder && selectedFolder !== UNCATEGORIZED) $('category').value = folderName(selectedFolder);
 };
 $('density').onclick = () => {
   compactLibrary = !compactLibrary;
@@ -267,57 +270,127 @@ $('lookup').oninput = () => {
   },120);
 };
 $('filter-folders').oninput = renderFolders;
-function renderFolders() {
-  const counts = new Map();
-  for (const item of items) {
-    const key = categoryOf(item);
-    counts.set(key,(counts.get(key)||0)+1);
+const folderIcons={folder:'📁',server:'🖥',film:'🎬',music:'🎵',tools:'🛠',book:'📚',game:'🎮',star:'⭐',globe:'🌐',work:'💼',shopping:'🛍'};
+let editingFolder='',folderBusy=false,draggedFolder='';
+const folderDialog=$('folder-dialog');
+function folderControls(locked){
+ folderBusy=locked;
+ for(const control of folderDialog.querySelectorAll('button,input,select'))control.disabled=locked;
+ if(!locked&&editingFolder){
+  const at=folders.findIndex(f=>f.id===editingFolder);
+  $('folder-up').disabled=at<=0;
+  $('folder-down').disabled=at<0||at>=folders.length-1;
+  $('folder-merge').disabled=!$('folder-target').value;
+ }
+}
+function openFolderEditor(id=''){
+ if(folderBusy||!bookmarksLoaded)return;
+ const f=folders.find(x=>x.id===id);
+ if(id&&!f)return;
+ editingFolder=id;
+ $('folder-dialog-title').textContent=f?'管理收藏夹':'新建收藏夹';
+ $('folder-name').value=f?.name||'';
+ $('folder-icon').value=f?.icon||'folder';
+ $('folder-manage').hidden=!f;
+ $('folder-manage-count').textContent='包含 '+items.filter(b=>b.folderId===id).length+' 条书签';
+ $('folder-target').replaceChildren();
+ for(const other of folders){if(other.id!==id)$('folder-target').append(new Option(other.name,other.id));}
+ $('folder-delete-mode').value='keep';
+ folderControls(false);
+ folderDialog.showModal();
+}
+async function changeFolder(data,close=true){
+ if(folderBusy)return;
+ folderControls(true);
+ try{
+  const response=await api('folders','POST',data);
+  if(data.action==='create'||data.action==='merge')selectedFolder=response.id;
+  if(data.action==='delete'&&selectedFolder===data.id)selectedFolder=data.mode==='keep'?UNCATEGORIZED:'';
+  if(data.action==='create'||data.action==='merge'||data.action==='delete'){$('lookup').value='';pageStates.set('library',0);}
+  applyLibrary(response);
+  if(close&&folderDialog.open)folderDialog.close();
+  note('收藏夹已更新');
+ }catch(e){showError(e.message);}
+ finally{folderControls(false);}
+}
+$('folder-new').onclick=()=>openFolderEditor();
+$('folder-form').onsubmit=e=>{
+ e.preventDefault();
+ changeFolder({action:editingFolder?'edit':'create',id:editingFolder,name:$('folder-name').value.trim(),icon:$('folder-icon').value});
+};
+$('folder-cancel').onclick=()=>{if(!folderBusy)folderDialog.close();};
+folderDialog.oncancel=e=>{if(folderBusy)e.preventDefault();};
+$('folder-target').onchange=()=>{$('folder-merge').disabled=folderBusy||!$('folder-target').value;};
+$('folder-merge').onclick=async()=>{
+ const id=editingFolder,target=$('folder-target').value;
+ if(!target||!await askUser('将「'+folderName(id)+'」的全部书签移入「'+folderName(target)+'」，并删除原收藏夹？'))return;
+ changeFolder({action:'merge',id,target});
+};
+$('folder-delete').onclick=async()=>{
+ const id=editingFolder,mode=$('folder-delete-mode').value;
+ const count=items.filter(b=>b.folderId===id).length;
+ const msg=mode==='delete'?'删除收藏夹「'+folderName(id)+'」及其 '+count+' 条书签？此操作不可撤销。':'删除收藏夹「'+folderName(id)+'」，将 '+count+' 条书签移至未分类？';
+ if(await askUser(msg))changeFolder({action:'delete',id,mode});
+};
+function stepFolder(delta){
+ const at=folders.findIndex(f=>f.id===editingFolder),next=at+delta;
+ if(at<0||next<0||next>=folders.length)return;
+ const before=delta<0?folders[next].id:folders[next+1]?.id||'';
+ changeFolder({action:'move',id:editingFolder,before});
+}
+$('folder-up').onclick=()=>stepFolder(-1);
+$('folder-down').onclick=()=>stepFolder(1);
+function renderFolders(){
+ const counts=new Map();
+ for(const b of items){const key=folderKey(b);counts.set(key,(counts.get(key)||0)+1);}
+ if(selectedFolder&&selectedFolder!==UNCATEGORIZED&&!folders.some(f=>f.id===selectedFolder))selectedFolder='';
+ const filter=$('filter-folders').value.trim().toLowerCase(),nav=$('folder-list');
+ const entries=folders.filter(f=>f.name.toLowerCase().includes(filter));
+ if(counts.has(UNCATEGORIZED)||selectedFolder===UNCATEGORIZED)entries.unshift({id:UNCATEGORIZED,name:'未分类',icon:'folder'});
+ if(filter)for(let i=entries.length-1;i>=0;i--)if(!entries[i].name.toLowerCase().includes(filter))entries.splice(i,1);
+ const fragment=document.createDocumentFragment();
+ function addFolder(f){
+  const key=f?.id||'',name=f?.name||'所有书签';
+  const row=el('div','','folder-row');
+  const tab=button('',name,()=>{
+   selectedFolder=key;$('lookup').value='';pageStates.set('library',0);renderLibrary();dashboard.scrollTop=0;
+   nav.querySelector('[aria-current=true]')?.focus({preventScroll:true});
+  },'folder-tab');
+  if(f&&f.icon&&f.icon!=='folder')tab.append(el('span',folderIcons[f.icon]||'📁','folder-glyph'));
+  else paintAction(tab,'',key?'folder':'▦');
+  tab.append(el('span',name,'folder-label'),el('small',String(key?counts.get(key)||0:items.length)));
+  tab.setAttribute('aria-current',String(selectedFolder===key&&!$('lookup').value.trim()));
+  row.append(tab);
+  if(key&&key!==UNCATEGORIZED){
+   const more=button('⋯','管理收藏夹：'+name,()=>openFolderEditor(key),'folder-more');row.append(more);
+   row.addEventListener('contextmenu',e=>{e.preventDefault();openFolderEditor(key);});
+   row.draggable=true;
+   row.addEventListener('dragstart',e=>{draggedFolder=key;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',key);});
+   row.addEventListener('dragend',()=>{draggedFolder='';row.classList.remove('folder-drop');});
+   row.addEventListener('dragover',e=>{if(draggedFolder&&draggedFolder!==key&&!filter&&!folderBusy){e.preventDefault();row.classList.add('folder-drop');}});
+   row.addEventListener('dragleave',()=>row.classList.remove('folder-drop'));
+   row.addEventListener('drop',e=>{
+    e.preventDefault();row.classList.remove('folder-drop');
+    const id=draggedFolder;draggedFolder='';
+    if(!id||id===key||filter||folderBusy)return;
+    const rect=row.getBoundingClientRect(),horizontal=matchMedia('(max-width:860px)').matches;
+    const after=horizontal?e.clientX>rect.left+rect.width/2:e.clientY>rect.top+rect.height/2;
+    const others=folders.filter(f=>f.id!==id),at=others.findIndex(f=>f.id===key);
+    if(at>=0)changeFolder({action:'move',id,before:after?others[at+1]?.id||'':key},false);
+   });
   }
-  if (!counts.has(selectedFolder)) selectedFolder = '';
-  const filter = $('filter-folders').value.trim().toLowerCase();
-  const nav = $('folder-list');
-  const entries = [...counts.keys()].filter(key=>key.toLowerCase().includes(filter));
-  const fragment = document.createDocumentFragment();
-  function addFolder(key) {
-    const name = key || '所有书签';
-    const tab = button('',name,()=>{
-      selectedFolder = key;
-      $('lookup').value = '';
-      pageStates.set('library',0);
-      renderLibrary();
-      dashboard.scrollTop = 0;
-      $('folder-list').querySelector('[aria-current=true]')?.focus({preventScroll:true});
-    });
-    paintAction(tab,'',key ? 'folder' : '▦');
-    tab.append(el('span',name),el('small',String(key ? counts.get(key) : items.length)));
-    tab.setAttribute('aria-current',String(selectedFolder===key && !$('lookup').value.trim()));
-    fragment.append(tab);
-  }
-  addFolder('');
-  let limit = 80;
-  function more() {
-    const start = limit-80;
-    for (const key of entries.slice(start,limit)) addFolder(key);
-    if (entries.length > limit) {
-      const next = button('更多分类','更多分类',()=>{
-        next.remove();
-        limit += 80;
-        more();
-      });
-      fragment.append(next);
-    }
-    nav.append(fragment);
-  }
-  const offset = nav.scrollTop;
-  const horizontal = nav.scrollLeft;
-  nav.replaceChildren();
-  if (entries.indexOf(selectedFolder) >= 80) {
-    entries.splice(entries.indexOf(selectedFolder),1);
-    entries.unshift(selectedFolder);
-  }
-  more();
-  nav.scrollTop = offset;
-  nav.scrollLeft = horizontal;
+  fragment.append(row);
+ }
+ addFolder(null);
+ let limit=80;
+ function more(){
+  for(const f of entries.slice(limit-80,limit))addFolder(f);
+  if(entries.length>limit){const next=button('更多收藏夹','更多收藏夹',()=>{next.remove();limit+=80;more();});fragment.append(next);}
+  nav.append(fragment);
+ }
+ const offset=nav.scrollTop,horizontal=nav.scrollLeft;nav.replaceChildren();
+ if(entries.findIndex(f=>f.id===selectedFolder)>=80){const i=entries.findIndex(f=>f.id===selectedFolder);entries.unshift(entries.splice(i,1)[0]);}
+ more();nav.scrollTop=offset;nav.scrollLeft=horizontal;
 }
 function renderLibrary() {
   renderFolders();
@@ -325,8 +398,8 @@ function renderLibrary() {
   const query = $('lookup').value.trim().toLowerCase();
   const matching = orderedBookmarks(items.filter(b => query
     ? [b.name,b.url,b.category].some(value=>value.toLowerCase().includes(query))
-    : !selectedFolder || categoryOf(b)===selectedFolder));
-  $('folder-title').textContent = query ? '搜索结果' : selectedFolder || '所有书签';
+    : !selectedFolder || folderKey(b)===selectedFolder));
+  $('folder-title').textContent = query ? '搜索结果' : folderName(selectedFolder) || '所有书签';
   $('folder-count').textContent = String(matching.length);
   const view = pageRows('library',matching,36);
   const list = $('library-items');
