@@ -1,7 +1,7 @@
 'use strict';
 // Desktop configuration is separate from bookmark data. No external grid library.
 const desktopDefaults=()=>({schema:1,background:'mist',wallpaper:'',color:'#243c4d',blur:0,shade:20,opacity:74,radius:22,iconSize:52,gap:16,labels:true,dots:true,favicons:false,tiles:[],order:[],icons:{}});
-let desktop=desktopDefaults(),savedDesktop=null,desktopEditing=false,desktopReady=false,desktopSaving=false,desktopDrag=null,iconEditing=null;
+let desktop=desktopDefaults(),savedDesktop=null,desktopEditing=false,desktopReady=false,desktopSaving=false,desktopReadOnly=false,desktopDrag=null,iconEditing=null;
 const cloneDesktop=x=>JSON.parse(JSON.stringify(x));
 const grid=$('desktop-grid'), dashboard=$('dashboard');
 function categoryOf(b){return b.category||'未分类';}
@@ -76,7 +76,7 @@ function bookmarkNode(b,group){
  const node=el('div','','desk-bookmark');
  const btn=button('',b.name+' · '+status(b),()=>activateBookmark(b),'desk-launch');
  btn.append(bookmarkIcon(b));if(desktop.labels)btn.append(el('span',b.name,'desk-label'));
- if(desktopEditing)btn.disabled=true;
+ if(desktopEditing)btn.classList.add('desk-launch-editing');
  node.append(btn);
  const menu=button('⋯','书签选项：'+b.name,()=>openBookmarkOptions(b),'desk-more');
  node.append(menu);
@@ -161,7 +161,7 @@ function renderDesktop(){
  reconcileDesktop();themeDesktop();
  dashboard.classList.toggle('desk-editing',desktopEditing);
  $('desktop-edit').hidden=desktopEditing;$('desktop-done').hidden=!desktopEditing;$('desktop-cancel').hidden=!desktopEditing;$('desktop-add').hidden=!desktopEditing;
- $('desktop-settings').disabled=desktopSaving;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
+ $('desktop-settings').disabled=desktopSaving||desktopReadOnly;$('desktop-edit').disabled=desktopReadOnly;$('desktop-done').disabled=desktopSaving;$('desktop-cancel').disabled=desktopSaving;
  const q=$('search').value.trim().toLowerCase(),rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
  const focused=grid.querySelector('.desk-search input:focus'),selection=focused?[focused.selectionStart,focused.selectionEnd]:null;
  grid.replaceChildren();
@@ -173,7 +173,7 @@ function renderDesktop(){
 }
 function renderSidebarOnly(){render();}
 function beginDesktop(){
- if(!desktopReady||!bookmarksLoaded||desktopSaving)return;
+ if(!desktopReady||!bookmarksLoaded||desktopSaving||desktopReadOnly)return;
  if(!desktopEditing){savedDesktop=cloneDesktop(desktop);desktopEditing=true;renderDesktop();}
 }
 async function saveDesktop(){
@@ -260,6 +260,7 @@ $('bookmark-icon-file').onchange=async()=>{try{iconImage=await readLocalImage($(
 $('bookmark-icon-clear').onclick=()=>{iconImage='';$('bookmark-icon-url').value='';$('bookmark-icon-file').value='';};
 $('bookmark-option-form').onsubmit=async e=>{
  e.preventDefault();if(!iconEditing||!desktopReady||!bookmarksLoaded)return;
+ if(desktopReadOnly){alert('桌面配置未成功读取，请刷新页面后再保存');return;}
  try{const raw=$('bookmark-icon-url').value.trim(),p={image:raw?imageURL(raw):iconImage.startsWith('data:')?iconImage:'',open:$('bookmark-open-mode').value};
  if(desktopEditing){desktop.icons[iconEditing.id]=p;}
  else{const next=cloneDesktop(desktop);next.icons[iconEditing.id]=p;desktop=await api('desktop','PUT',next);}
@@ -274,7 +275,7 @@ $('desktop-edit').onclick=beginDesktop;$('desktop-done').onclick=saveDesktop;$('
 $('desktop-new').onclick=()=>edit();
 $('desktop-wallpaper').onerror=()=>{$('desktop-wallpaper').hidden=true;note('壁纸加载失败，已显示备用背景');};
 setInterval(tickDesktop,15000);
-(async()=>{try{desktop=await api('desktop');await initialBookmarks;desktopReady=true;render();}catch(e){note('无法读取桌面配置：'+e.message);desktopReady=true;desktop=desktopDefaults();await initialBookmarks;render();$('desktop-edit').disabled=true;$('desktop-settings').disabled=true;}})();
+(async()=>{try{desktop=await api('desktop');await initialBookmarks;desktopReady=true;render();}catch(e){note('无法读取桌面配置：'+e.message);desktopReady=true;desktopReadOnly=true;desktop=desktopDefaults();await initialBookmarks;render();$('desktop-edit').disabled=true;$('desktop-settings').disabled=true;}})();
 
 function syncSettingRanges(){for(const o of document.querySelectorAll('output[data-for]')){const input=$(o.dataset.for);o.value=input.value;}}
 for(const input of $('settings-dialog').querySelectorAll('input[type=range]'))input.addEventListener('input',syncSettingRanges);
