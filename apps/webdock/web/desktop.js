@@ -47,10 +47,10 @@ function bookmarkIcon(b){
  if(desktop.dots){const dot=el('span','','desktop-dot '+(r?.state==='reachable'?'good':r&&r.state!=='checking'?'bad':''));dot.title=status(b);badge.append(dot);}
  return badge;
 }
-function bookmarkNode(b,group){
+function bookmarkNode(b){
  const node=el('div','','desk-bookmark');
  const btn=button('',b.name+' · '+status(b),()=>activateBookmark(b),'desk-launch');
- btn.append(bookmarkIcon(b));if(desktop.labels)btn.append(el('span',b.name,'desk-label'));
+ btn.append(bookmarkIcon(b));
  node.dataset.bookmark = b.id;
  node.append(btn);
  const menu=button('⋯','书签选项：'+b.name,e=>bookmarkActions(b,e.currentTarget),'desk-more');
@@ -88,7 +88,7 @@ function readLocalImage(file,max){
  });
 }
 function imageURL(value){if(!value)return '';if(value.startsWith('data:image/'))return value;const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password)throw Error('网络图片须使用 HTTPS 且不含凭据');return u.href;}
-const settingKeys=['background','color','blur','shade','opacity','radius','iconSize','gap','labels','dots','favicons'];
+const settingKeys=['background','color','blur','shade','opacity','radius','iconSize','gap','dots','favicons'];
 let settingWallpaper='';
 function openSettings(){
  if (!desktopReady || desktopSaving || desktopReadOnly) return;
@@ -216,7 +216,7 @@ let lookupTimer;
 try {
   compactLibrary = localStorage.getItem('webdock-density') === 'list';
 } catch {}
-function rememberView() {
+function rememberDensity() {
   try {
     localStorage.setItem('webdock-density', compactLibrary ? 'list' : 'cards');
   } catch {}
@@ -228,7 +228,7 @@ $('library-add').onclick = () => {
 };
 $('density').onclick = () => {
   compactLibrary = !compactLibrary;
-  rememberView();
+  rememberDensity();
   updateDensity();
 };
 function updateDensity() {
@@ -317,9 +317,8 @@ function renderLibrary() {
   const list = $('library-items');
   list.replaceChildren();
   for (const b of view.rows) {
-    const card = bookmarkNode(b,categoryOf(b));
+    const card = bookmarkNode(b);
     const launch = card.querySelector('.desk-launch');
-    launch.querySelector('.desk-label')?.remove();
     const detail = el('span','','link-info');
     let host = b.url;
     try {host = new URL(b.url).host;} catch {}
