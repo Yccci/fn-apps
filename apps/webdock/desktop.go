@@ -37,6 +37,8 @@ type desktopTile struct {
 }
 type iconPref struct {
  Image string `json:"image"`
+ // Retain the legacy field so saved configurations and binary rollback stay compatible.
+ // The current UI always opens a new browser tab, regardless of this value.
  Open string `json:"open"`
 }
 type desktopPrefs struct {
