@@ -1,0 +1,13 @@
+appname="HelloFnos"
+version="1.0.0"
+display_name="Hello fnOS"
+desc="一个最小的飞牛 fnOS Native 应用。"
+maintainer="fnOS app authors"
+maintainer_url="https://developer.fnnas.com/docs/guide/"
+source="thirdparty"
+platform="all"
+desktop_uidir=ui
+desktop_applaunchname=HelloFnos.Application
+install_dep_apps=python312
+os_min_version=1.1.3100
+ctl_stop=true

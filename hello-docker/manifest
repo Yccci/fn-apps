@@ -1,0 +1,13 @@
+appname=hello-docker
+version=1.0.0
+display_name=Hello Docker
+desc=A minimal Docker application.
+source=thirdparty
+platform=all
+maintainer=fnOS app authors
+distributor=fnOS app authors
+desktop_uidir=ui
+desktop_applaunchname=hello-docker.main
+service_port=8080
+checkport=true
+ctl_stop=true

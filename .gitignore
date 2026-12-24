@@ -1,0 +1,39 @@
+# 打包产物
+*.fpk
+*.fpk.tmp
+dist/
+build/
+
+# 开发者证书与私钥（切勿提交）
+*.key
+*.pem
+*.crt
+*.p12
+developer.key
+developer.crt
+certs/
+keys/
+
+# 编辑器与系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# 语言与依赖
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# 日志与临时文件
+*.log
+tmp/
+.cache/

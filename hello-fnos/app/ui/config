@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "HelloFnos.Application": {
+      "title": "Hello fnOS",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/HelloFnos",
+      "gatewaySocket": "app.sock",
+      "url": "/app/HelloFnos",
+      "allUsers": true
+    }
+  }
+}
