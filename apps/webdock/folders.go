@@ -100,7 +100,7 @@ func (s *Store) writeLibrary(uid string,l Library) error{
 func (a *App) foldersAPI(w http.ResponseWriter,r *http.Request,uid string){
  a.store.mu.Lock();defer a.store.mu.Unlock()
  l,e:=a.store.readLibrary(uid);if e!=nil{fail(w,500,"收藏夹读取失败");return}
- if r.Method=="GET"{reply(w,200,l.Folders);return}
+ if r.Method=="GET"{reply(w,200,map[string]any{"folders":l.Folders,"bookmarks":l.view()});return}
  if r.Method!="POST"{w.WriteHeader(405);return}
  var req struct{
   Action string `json:"action"`
