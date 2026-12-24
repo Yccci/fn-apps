@@ -29,6 +29,9 @@ import (
 var assets embed.FS
 
 const prefix = "/app/webdock"
+const maxBookmarks = 10000
+const maxImportBatch = 250
+const maxImportBody = 4 << 20
 
 var uidPattern = regexp.MustCompile(`^[0-9]{1,20}$`)
 var idPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -233,14 +236,39 @@ func (a *App) bookmarks(w http.ResponseWriter, r *http.Request, uid, p string) {
 	}
 	base := "/api/bookmarks"
 	id := strings.TrimPrefix(p, base+"/")
+	if p == base+"/import" {
+		if r.Method != "POST" { w.WriteHeader(405); return }
+		// Validate the entire bounded batch before any write; skip existing URLs.
+		r.Body = http.MaxBytesReader(w,r.Body,maxImportBody)
+		d := json.NewDecoder(r.Body)
+		d.DisallowUnknownFields()
+		var incoming []Bookmark
+		if d.Decode(&incoming)!=nil || d.Decode(new(any))!=io.EOF || len(incoming)==0 || len(incoming)>maxImportBatch {
+			fail(w,400,"invalid import batch");return
+		}
+		seen:=make(map[string]bool,len(b)+len(incoming))
+		for _,item:=range b { seen[item.URL]=true }
+		added:=0; duplicates:=0
+		for _,item:=range incoming {
+			if validate(&item)!=nil {fail(w,400,"invalid bookmark in import batch");return}
+			if seen[item.URL] {duplicates++;continue}
+			seen[item.URL]=true
+			item.ID=newID()
+			b=append(b,item);added++
+		}
+		if len(b)>maxBookmarks {fail(w,409,fmt.Sprintf("bookmark limit: %d",maxBookmarks));return}
+		if added>0 && a.store.write(uid,b)!=nil {fail(w,500,"storage write failed");return}
+		reply(w,200,map[string]int{"added":added,"duplicates":duplicates,"remaining":maxBookmarks-len(b)})
+		return
+	}
 	if p == base {
 		switch r.Method {
 		case "GET":
 			reply(w, 200, b)
 			return
 		case "POST":
-			if len(b) >= 200 {
-				fail(w, 409, "bookmark limit: 200")
+			if len(b) >= maxBookmarks {
+				fail(w, 409, fmt.Sprintf("bookmark limit: %d", maxBookmarks))
 				return
 			}
 			var item Bookmark
