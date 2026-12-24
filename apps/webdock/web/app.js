@@ -20,7 +20,7 @@ function applyLocalAppearance(){
  document.documentElement.classList.toggle('no-motion',!motionEnabled);
 }
 // BEGIN SITE LAUNCH
-function open(raw){
+function launchSite(raw){
  try{
   const url=urlOf(raw);
   // Keep the click/submit handler synchronous to retain browser user activation.
@@ -49,7 +49,7 @@ function submitLibrarySearch(raw){
  const q=text.toLowerCase(),rows=items.filter(b=>[b.name,b.url,b.category].some(x=>x.toLowerCase().includes(q)));
  const exact=rows.find(b=>b.name.toLowerCase()===q||b.url.toLowerCase()===q);
  if(exact){activateBookmark(exact);return;}
- if(/^https?:\/\//i.test(text)||(!/\s/.test(text)&&(/[.:]/.test(text)||text==='localhost'))){open(text);return;}
+ if(/^https?:\/\//i.test(text)||(!/\s/.test(text)&&(/[.:]/.test(text)||text==='localhost'))){launchSite(text);return;}
  if(rows.length===1){activateBookmark(rows[0]);return;}
  $('lookup').value=text;
  pageStates.set('library',0);
