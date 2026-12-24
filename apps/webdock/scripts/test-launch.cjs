@@ -16,7 +16,8 @@ assert.doesNotMatch(html+source+desktop,/<iframe\b|createElement\(['"]iframe|Web
 assert.doesNotMatch(html+source+desktop,/view-switch|fast-layout|desktop-editbar|tile-dialog|component-dialog|desktop-grid|floating-tile|size-handle|desktopEditing|preferLibrary/);
 assert.equal([...source.matchAll(/window\.open\(/g)].length,1,'all launches use one function');
 assert.doesNotMatch(desktop,/window\.open\(/);
-assert.match(desktop,/\['↗','新标签页打开',\(\)=>open\(b\.url\)\]/);
+assert.match(desktop,/\['↗','新标签页打开',\(\)=>launchSite\(b\.url\)\]/);
+assert.doesNotMatch(source+desktop,/\bfunction\s+open\s*\(/,'must not shadow native window.open');
 function section(text,begin,end){
  const a=text.indexOf(begin),b=text.indexOf(end,a+begin.length);
  assert.ok(a>=0&&b>a,'missing source section '+begin);
@@ -27,21 +28,24 @@ const nodes=new Map([['lookup',{value:''}]]);let renders=0;
 const ctx=vm.createContext({
  URL,assert,launches,notices,
  items:[{id:'a',name:'NAS',url:'http://192.168.1.10:8000/',category:'Local'},{id:'b',name:'Media',url:'https://media.example/',category:'Media'}],
- window:{open:(...args)=>launches.push(args)},note:s=>notices.push(s),
+ note:s=>notices.push(s),
  $:id=>nodes.get(id),pageStates:new Map(),renderLibrary(){renders++;}
 });
+// In browsers the global scope and window share the same open property.
+vm.runInContext('globalThis.window=globalThis; globalThis.open=(...args)=>launches.push(args); globalThis.nativeOpen=globalThis.open;',ctx);
 const code=section(source,'function urlOf(','async function api(')
  +section(source,'// BEGIN SITE LAUNCH','// END SITE LAUNCH')
  +section(source,'// BEGIN LIBRARY SEARCH','// END LIBRARY SEARCH')
  +section(desktop,'function activateBookmark(','function bookmarkIcon(');
 vm.runInContext(code+String.raw`
+ assert.equal(window.open,nativeOpen,'native browser open must not be overwritten');
  activateBookmark(items[0]);
  assert.equal(launches[0][0],'http://192.168.1.10:8000/');
  submitLibrarySearch('NAS');
  submitLibrarySearch('media.example');
  submitLibrarySearch('https://example.com/foo');
  submitLibrarySearch('http://192.168.1.10:8000/');
- open('https://webdock.example/app/webdock');
+ launchSite('https://webdock.example/app/webdock');
  assert.equal(launches.length,6);
  assert.equal(launches[2][0],'https://media.example/');
  assert.equal(launches[3][0],'https://example.com/foo');
@@ -49,9 +53,9 @@ vm.runInContext(code+String.raw`
   assert.equal(args[1],'_blank');
   assert.equal(args[2],'noopener,noreferrer');
  }
- open('ftp://example.com');
- open('https://user:password@example.com');
- open('javascript://example.com');
+ launchSite('ftp://example.com');
+ launchSite('https://user:password@example.com');
+ launchSite('javascript://example.com');
  assert.equal(launches.length,6);
  assert.equal(notices.length,3);
  submitLibrarySearch('unknown search');
@@ -75,4 +79,4 @@ handlers.pointerdown(outside);handlers.click(outside);assert.equal(settings.open
 settings.open=true;dismissContext.desktopSaving=true;
 handlers.pointerdown(outside);handlers.click(outside);assert.equal(settings.open,true);
 dismissContext.desktopSaving=false;dismissButton.onclick();assert.equal(settings.open,false);
-console.log('library launch, menu removal, updater placement and settings backdrop dismissal passed');
+console.log('browser-global open preserved; library launch, menu removal, updater placement and settings backdrop dismissal passed');
