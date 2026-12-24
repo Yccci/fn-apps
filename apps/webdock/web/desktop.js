@@ -129,9 +129,7 @@ function tileTitle(t){
 function editTileControls(t,head){
  if(!desktopEditing)return;
  const controls=el('div','','tile-tools');
- const move=button('⠿','拖动组件',()=>{},'tile-handle');move.draggable=true;
- move.addEventListener('dragstart',e=>{desktopDrag={type:'tile',id:t.id};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',t.id);});
- move.addEventListener('dragend',()=>desktopDrag=null);
+ const move=button('⠿','拖动组件',()=>{},'tile-handle');
  controls.append(move,button('⚙','位置与尺寸',()=>openTileOptions(t)),button('×','隐藏组件',()=>{t.hidden=true;renderDesktop();}));
  head.append(controls);
 }
@@ -176,7 +174,7 @@ function tickDesktop(){
  for(const n of grid.querySelectorAll('.desk-date'))n.textContent=now.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
 }
 function renderDesktop(){
- if(!desktopReady||!bookmarksLoaded)return;
+ if(!desktopReady||!bookmarksLoaded||gesture)return;
  reconcileDesktop();themeDesktop();
  dashboard.classList.toggle('desk-editing',desktopEditing);
  $('desktop-editbar').hidden=!desktopEditing||dashboard.hidden;
@@ -194,7 +192,7 @@ function renderDesktop(){
  grid.dataset.group = activeGroup;
  grid.replaceChildren();
  const tiles=desktop.tiles.filter(t=>!t.hidden).sort((a,b)=>a.y-b.y||a.x-b.x);
- for(const t of tiles){if(!desktopEditing&&(q||activeGroup)&&((t.kind==='group'&&!rows.some(b=>categoryOf(b)===t.ref))||(t.kind==='bookmark'&&!rows.some(b=>b.id===t.ref))))continue;grid.append(renderTile(t,rows));}
+ for(const t of tiles){if(!desktopEditing&&(q||activeGroup)&&((t.kind==='group'&&!rows.some(b=>categoryOf(b)===t.ref))||(t.kind==='bookmark'&&!rows.some(b=>b.id===t.ref))))continue;const node=renderTile(t,rows);grid.append(node);bindTile(node,t);}
  if(q && !rows.length && !desktopEditing) grid.append(el('p','没有匹配的书签，按回车打开网址','no-results'));
  if(!items.length)grid.append(button('＋ 添加第一个书签','添加书签',()=>edit(),'desk-empty'));
  if(selection){const input=grid.querySelector('.desk-search input');if(input){input.focus();input.setSelectionRange(...selection);}}
@@ -228,25 +226,131 @@ function cancelDesktop(){
  if(savedLocalAppearance){({dockMode,motionEnabled,centeredDesktop}=savedLocalAppearance);applyLocalAppearance();}
  savedDesktop=null;savedLocalAppearance=null;desktopEditing=false;render();
 }
-grid.addEventListener('dragover',e=>{if(desktopEditing&&desktopDrag?.type==='tile'){e.preventDefault();e.dataTransfer.dropEffect='move';}});
-grid.addEventListener('drop',e=>{
- if(!desktopEditing||desktopDrag?.type!=='tile')return;e.preventDefault();
- const t=desktop.tiles.find(z=>z.id===desktopDrag.id);desktopDrag=null;if(!t)return;
- const rect=grid.getBoundingClientRect(),gap=desktop.gap,step=(rect.width+gap)/6;
- if(getComputedStyle(grid).gridTemplateColumns.split(' ').length!==6){const target=e.target.closest('.desk-tile');if(target){const i=[...grid.querySelectorAll('.desk-tile')].indexOf(target),other=desktop.tiles.filter(z=>!z.hidden).sort((a,b)=>a.y-b.y||a.x-b.x)[i];if(other){placeTile(t,other.x,other.y);renderDesktop();}}return;}
- placeTile(t,Math.floor((e.clientX-rect.left)/step),Math.floor((e.clientY-rect.top)/(112+gap)));renderDesktop();
-});
-let tileEditing=null;
-function openTileOptions(t){
- tileEditing=t;$('tile-name').textContent=tileTitle(t);$('tile-x').value=t.x+1;$('tile-y').value=t.y+1;$('tile-w').value=t.w;$('tile-h').value=t.h;
- $('tile-w').min=t.kind==='group'?2:1;$('tile-h').min=t.kind==='group'?2:1;$('tile-dialog').showModal();
+let tileEditing = null;
+let gesture = null;
+const minWidth = 148;
+const minHeight = 96;
+const clamp = (n,low,high) => Math.max(low,Math.min(high,Math.round(n)));
+
+function tileBox(node) {
+  const rect = node.getBoundingClientRect();
+  const origin = dashboard.getBoundingClientRect();
+  return {
+    left: Math.round(rect.left-origin.left+dashboard.scrollLeft),
+    top: Math.round(rect.top-origin.top+dashboard.scrollTop),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height)
+  };
 }
-$('tile-form').onsubmit=e=>{
- e.preventDefault();if(!tileEditing)return;
- const t=tileEditing;t.w=Number($('tile-w').value);t.h=Number($('tile-h').value);placeTile(t,Number($('tile-x').value)-1,Number($('tile-y').value)-1);
- $('tile-dialog').close();renderDesktop();
+function constrainBox(box) {
+  const width = clamp(box.width,Math.min(minWidth,dashboard.clientWidth),dashboard.clientWidth);
+  return {
+    width,
+    height: clamp(box.height,minHeight,32768),
+    left: clamp(box.left,0,dashboard.clientWidth-width),
+    top: clamp(box.top,0,100000)
+  };
+}
+function positionTile(node,box) {
+  node.classList.add('floating-tile');
+  for (const [key,value] of Object.entries(constrainBox(box))) node.style[key] = value+'px';
+}
+function bindTile(node,t) {
+  node.dataset.tileId = t.id;
+  if (t.box) positionTile(node,t.box);
+  if (!desktopEditing) return;
+  for (const edge of ['n','e','s','w','nw','ne','sw','se']) {
+    const handle = el('span','','size-handle');
+    handle.dataset.edge = edge;
+    node.append(handle);
+  }
+  node.addEventListener('pointerdown',event=>{
+    if (gesture || desktopSaving || event.button !== 0 || !event.isPrimary) return;
+    if (event.target.closest('input,button:not(.tile-handle),.desk-bookmark,a,select')) return;
+    const start = tileBox(node);
+    const edge = event.target.dataset.edge || '';
+    const id = event.pointerId;
+    event.preventDefault();
+    node.setPointerCapture(id);
+    const x = event.clientX, y = event.clientY + dashboard.scrollTop;
+    let next = null;
+    function move(e) {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX-x, dy = e.clientY+dashboard.scrollTop-y;
+      if (!next && Math.hypot(dx,dy)<3) return;
+      const right = start.left+start.width, bottom = start.top+start.height;
+      const box = {...start};
+      if (!edge) {
+        box.left += dx;
+        box.top += dy;
+      }
+      if (edge.includes('w')) {
+        box.left = clamp(start.left+dx,0,right-minWidth);
+        box.width = right-box.left;
+      }
+      if (edge.includes('n')) {
+        box.top = clamp(start.top+dy,0,bottom-minHeight);
+        box.height = bottom-box.top;
+      }
+      if (edge.includes('e')) box.width = Math.min(start.width+dx,dashboard.clientWidth-start.left);
+      if (edge.includes('s')) box.height += dy;
+      next = constrainBox(box);
+      node.classList.add('moving-tile');
+      positionTile(node,next);
+    }
+    function finish(commit) {
+      node.removeEventListener('pointermove',move);
+      node.removeEventListener('pointerup',up);
+      node.removeEventListener('lostpointercapture',cancel);
+      document.removeEventListener('keydown',escape);
+      gesture = null;
+      if (node.hasPointerCapture(id)) node.releasePointerCapture(id);
+      if (next && commit) t.box = next;
+      if (next) renderDesktop();
+    }
+    function escape(e) { if (e.key === 'Escape') finish(false); }
+    function up(e) { if (e.pointerId === id) finish(true); }
+    function cancel(e) { if (e.pointerId === id) finish(false); }
+    gesture = finish;
+    node.addEventListener('pointermove',move);
+    node.addEventListener('pointerup',up);
+    node.addEventListener('lostpointercapture',cancel);
+    document.addEventListener('keydown',escape);
+  });
+}
+function openTileOptions(t) {
+  tileEditing = t;
+  const node = Array.from(grid.children).find(n=>n.dataset.tileId===t.id);
+  const box = tileBox(node);
+  $('tile-name').textContent = tileTitle(t);
+  $('tile-x').value = box.left;
+  $('tile-y').value = box.top;
+  $('tile-w').value = box.width;
+  $('tile-h').value = box.height;
+  $('tile-dialog').showModal();
+}
+$('tile-form').onsubmit = e=>{
+  e.preventDefault();
+  tileEditing.box = constrainBox({
+    left: $('tile-x').valueAsNumber, top: $('tile-y').valueAsNumber,
+    width: $('tile-w').valueAsNumber, height: $('tile-h').valueAsNumber
+  });
+  $('tile-dialog').close();
+  renderDesktop();
 };
-$('tile-close').onclick=()=>$('tile-dialog').close();
+$('tile-reset').onclick = ()=>{
+  delete tileEditing.box;
+  $('tile-dialog').close();
+  renderDesktop();
+};
+$('tile-close').onclick = ()=>$('tile-dialog').close();
+new ResizeObserver(()=>{
+  if (!dashboard.clientWidth || gesture) return;
+  for (const node of grid.querySelectorAll('.floating-tile')) {
+    const tile = desktop.tiles.find(t=>t.id===node.dataset.tileId);
+    if (tile?.box) positionTile(node,tile.box);
+  }
+}).observe(dashboard);
 function openAddTile(){
  const select=$('component-select');select.replaceChildren();
  for(const t of desktop.tiles.filter(t=>t.hidden)){const o=el('option',tileTitle(t));o.value='hidden:'+t.id;select.append(o);}

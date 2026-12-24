@@ -439,3 +439,30 @@ button:focus-visible, input:focus-visible, select:focus-visible {outline:3px sol
 #import-list span {min-width:0;overflow-wrap:anywhere}
 #import-list small {display:block;color:var(--muted);font-size:12px}
 #import-info {color:var(--muted);font-size:13px}
+
+/* Use the scrolling desktop as the positioning surface. */
+#dashboard .desktop-content, #dashboard #desktop-grid {position:static}
+#dashboard .desk-tile {position:relative}
+#dashboard #desktop-grid .floating-tile {
+  position:absolute;
+  grid-area:auto;
+  z-index:2;
+  margin:0;
+}
+#dashboard.desk-editing .desk-tile {cursor:grab;touch-action:none;user-select:none}
+#dashboard.desk-editing .desk-tile:hover {outline:2px solid #82ebd6;outline-offset:-2px;z-index:4}
+#dashboard.desk-editing .desk-tile.moving-tile {cursor:grabbing;z-index:8;box-shadow:0 14px 40px #061e363d}
+.desk-editing .tile-handle {cursor:grab}
+.desk-editing .tile-handle svg {pointer-events:none}
+.size-handle {position:absolute;z-index:6;touch-action:none}
+.size-handle[data-edge=n],.size-handle[data-edge=s] {left:16px;right:16px;height:9px;cursor:ns-resize}
+.size-handle[data-edge=w],.size-handle[data-edge=e] {top:16px;bottom:16px;width:9px;cursor:ew-resize}
+.size-handle[data-edge^=n] {top:0}
+.size-handle[data-edge^=s] {bottom:0}
+.size-handle[data-edge$=w] {left:0}
+.size-handle[data-edge$=e] {right:0}
+.size-handle:is([data-edge=nw],[data-edge=se]) {width:19px;height:19px;cursor:nwse-resize}
+.size-handle:is([data-edge=ne],[data-edge=sw]) {width:19px;height:19px;cursor:nesw-resize}
+.desk-editing .desk-tile:hover .size-handle:hover {background:#82ebd666}
+#dashboard .desktop-content {max-width:none;width:100%}
+#dashboard .desktop-content #groups {position:relative;z-index:3}
