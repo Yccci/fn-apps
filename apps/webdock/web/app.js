@@ -99,8 +99,8 @@ $('theme').onclick=()=>{document.documentElement.dataset.theme=darkTheme()?'ligh
 try{let t=localStorage.getItem('webdock-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}
 syncThemeButton();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeButton);
 $('quick-open').onclick=showCommand;$('command-close').onclick=closeCommand;
-$('clear-search').onclick=()=>{$('lookup').value='';$('lookup').value='';pageStates.set('library',0);closeCommand();render();};
-$('dashboard').addEventListener('contextmenu',e=>{if(!e.target.closest('button,input,textarea,.desk-tile')){e.preventDefault();showCommand();}});
+$('clear-search').onclick=()=>{$('lookup').value='';pageStates.set('library',0);closeCommand();render();};
+$('dashboard').addEventListener('contextmenu',e=>{if(!e.target.closest('button,input,textarea')){e.preventDefault();showCommand();}});
 document.addEventListener('keydown',e=>{
  const typing=e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable=true]');
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]:not(#command-dialog)')){e.preventDefault();showCommand();return;}
