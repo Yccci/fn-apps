@@ -1,9 +1,0 @@
-services:
-  web:
-    image: nginx:alpine
-    container_name: hello-docker-web
-    restart: unless-stopped
-    ports:
-      - "${TRIM_SERVICE_PORT}:80"
-    volumes:
-      - "${TRIM_APPDEST}/docker/html:/usr/share/nginx/html:ro"

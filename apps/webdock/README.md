@@ -1,0 +1,29 @@
+# WebDock 网页工作台 · 0.1.0
+
+fnOS 原生应用预览版：Go + HTML/CSS/JS；书签 CRUD、分类、搜索、主题和 HEAD 检测。浏览器直接加载 iframe，不做反向代理。
+
+## 构建
+
+GitHub Actions 页面选择 Build WebDock FPK，支持手动构建、main 提交和 webdock-v* 标签。下载 AMD64 / ARM64 Artifacts，含 FPK 和 SHA256SUMS。标签必须与 manifest version 一致；标签构建成功后发布 Release。
+
+本地需要 Go 1.22+ 和官方 fnpack：
+    go test ./...
+    go run . -dev -data ./local-data
+    bash scripts/build.sh amd64
+    bash scripts/build.sh arm64
+
+本地预览 http://127.0.0.1:8787/app/webdock 。-dev 只用于本地开发。
+
+## 安全及限制
+
+生产只监听 TRIM_APPDEST/app.sock，Socket 权限 0660；使用网关 X-Trim-Userid / X-Trim-Isadmin，按 UID 原子写入书签。需真机核实网关覆盖身份头、路由前缀、Socket 属组及访问权限。不得向网络暴露 Socket。
+
+仅 HTTP/HTTPS，无凭据。HEAD 检测不转发 Cookie、Authorization 或使用环境代理；验证 DNS 候选地址并连接验证后的 IP。私网默认禁止，NAS 管理员可在 TRIM_PKGETC/webdock-allowlist.txt 逐行明确允许私有 IP；回环和链路本地仍禁止。应配合网络级出站控制。
+
+iframe 使用 sandbox，仅允许脚本和表单，禁止直接加载 fnOS 同源地址。第三方 Cookie、混合内容、CSP/XFO 可能导致不兼容；请外部打开，不绕过站点安全头。HEAD 结果不是 iframe 加载成功的证明。
+
+升级保留应用数据；卸载前备份，不承诺系统卸载后保留。应用不申请 root、文件授权或额外用户组。
+
+## 参考及状态
+
+官方文档索引 https://developer.fnnas.com/llms.txt 在原开发环境无法直接读取；参考同步镜像 https://github.com/ckcoding/fnnas-docs 和 https://github.com/FNOSP/fnos-developer-skill 。Native 统一网关兼容基线暂为 1.1.3100。CI 使用固定版本 fnpack 1.2.1（社区项目使用的官方二进制）；产物是测试包，非官方签名认证包。真实安装、升级、卸载及签名规则需进一步验证。

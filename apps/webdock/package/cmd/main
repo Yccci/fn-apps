@@ -1,0 +1,36 @@
+#!/bin/bash
+set -u
+: "${TRIM_APPDEST:?}" "${TRIM_PKGVAR:?}" "${TRIM_PKGETC:?}"
+D="$TRIM_PKGVAR/webdock"; BIN="$TRIM_APPDEST/webdock"; SOCK="$TRIM_APPDEST/app.sock"; PID="$D/app.pid"
+fail(){ if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then printf '%s\n' "$1" > "$TRIM_TEMP_LOGFILE"; fi; exit 1; }
+mkdir -p "$D" || fail 'Cannot create WebDock data directory'
+# Serialize lifecycle operations on an app-owned lock.
+exec 9>"$D/lifecycle.lock"; flock -x 9 || fail 'Cannot lock WebDock lifecycle'
+pid(){ cat "$PID" 2>/dev/null || true; }
+owned(){ local p; p="$(pid)"; [[ "$p" =~ ^[1-9][0-9]*$ ]] && [ "$(readlink -f "/proc/$p/exe" 2>/dev/null)" = "$(readlink -f "$BIN")" ]; }
+ready(){ owned && "$BIN" -health -socket "$SOCK"; }
+case "${1:-}" in
+ start)
+  ready && exit 0
+  owned && fail 'WebDock process exists but socket is not ready; stop it first'
+  [ ! -e "$SOCK" ] || [ -S "$SOCK" ] || fail 'Unexpected file at socket path'
+  rm -f -- "$SOCK" "$PID"
+  # Do not inherit lifecycle lock in child process.
+  nohup "$BIN" -socket "$SOCK" -data "$D/bookmarks" -allow-file "$TRIM_PKGETC/webdock-allowlist.txt" 9>&- </dev/null >"$D/service.log" 2>&1 &
+  echo "$!" > "$PID"
+  for i in {1..40}; do ready && exit 0; sleep .25; done
+  owned && kill -TERM "$(pid)" 2>/dev/null || true
+  fail 'WebDock startup failed; see app data webdock/service.log'
+  ;;
+ stop)
+  if owned; then
+   kill -TERM "$(pid)" 2>/dev/null || true
+   for i in {1..40}; do owned || break; sleep .25; done
+   if owned; then kill -KILL "$(pid)" 2>/dev/null || true; sleep .25; fi
+   owned && fail 'WebDock stop failed'
+  fi
+  rm -f -- "$PID"; [ ! -S "$SOCK" ] || rm -f -- "$SOCK"
+  exit 0;;
+ status) ready && exit 0; exit 3;;
+ *) fail 'Unknown WebDock lifecycle command';;
+esac

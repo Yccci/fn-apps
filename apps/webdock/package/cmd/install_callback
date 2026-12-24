@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+: "${TRIM_PKGVAR:?}" "${TRIM_PKGETC:?}"
+mkdir -p "$TRIM_PKGVAR/webdock/bookmarks"
+chmod 700 "$TRIM_PKGVAR/webdock" "$TRIM_PKGVAR/webdock/bookmarks"
+FILE="$TRIM_PKGETC/webdock-allowlist.txt"
+if [ ! -e "$FILE" ]; then
+ (umask 077; printf '%s\n' '# Optional: one explicitly allowed private IP per line; NAS administrators only.' > "$FILE")
+fi

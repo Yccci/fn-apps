@@ -1,0 +1,14 @@
+appname=webdock
+version=0.1.0
+source=thirdparty
+platform=x86
+display_name=WebDock 网页工作台
+desc=网页嵌入、书签管理与网址可用性检测。
+maintainer=Yccci
+maintainer_url=https://github.com/Yccci/fn-apps
+desktop_uidir=ui
+desktop_applaunchname=webdock.main
+os_min_version=1.1.3100
+ctl_stop=true
+checkport=false
+disable_authorization_path=true
