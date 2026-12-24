@@ -466,3 +466,58 @@ button:focus-visible, input:focus-visible, select:focus-visible {outline:3px sol
 .desk-editing .desk-tile:hover .size-handle:hover {background:#82ebd666}
 #dashboard .desktop-content {max-width:none;width:100%}
 #dashboard .desktop-content #groups {position:relative;z-index:3}
+
+
+/* v0.5: retained website windows and a persistent macOS-style application dock. */
+#app-workspace{position:absolute;inset:0;z-index:15;pointer-events:none}
+.app-window{position:absolute;inset:clamp(16px,5vh,60px) clamp(16px,6vw,100px) max(88px,calc(env(safe-area-inset-bottom) + 88px));display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid #8397aa70;border-radius:19px;background:var(--panel);box-shadow:0 25px 90px #07132266;pointer-events:auto}
+.app-window.is-maximized{inset:0 0 max(76px,calc(env(safe-area-inset-bottom) + 76px));border:0;border-radius:0;box-shadow:none}
+.app-window-bar{height:40px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 9px 0 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.app-window-heading{display:flex;align-items:baseline;gap:9px;min-width:0;flex:1;overflow:hidden}
+.app-window-title{font-size:13px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.app-window-host{font-size:11px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+.app-window-tools{display:flex;align-items:center;gap:3px;flex:none}
+.app-window-action{display:grid;place-items:center;width:32px;height:28px;padding:0;border:0;background:transparent;color:var(--ink);border-radius:7px}
+.app-window-action .action-icon{width:16px;height:16px;margin:0}
+.app-window-action.app-close:hover{background:#cf4552;color:#fff}
+.app-frame{display:block;flex:1 1 auto;width:100%;min-height:0;border:0;background:#fff}
+#viewer-controls.app-dock-wrap{z-index:22;bottom:max(8px,env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 16px);gap:6px;padding:0}
+#app-dock{display:flex;align-items:center;gap:5px;max-width:100%;min-width:0;padding:6px 8px;background:#101d2cdd;color:#fff;border:1px solid #ffffff37;border-radius:21px;backdrop-filter:blur(20px);box-shadow:0 10px 36px #08152355}
+#app-dock>button{display:grid;place-items:center;width:36px;height:44px;padding:0;border:0;background:transparent;color:#fff;flex:none;border-radius:12px}
+#app-dock>button:hover{background:#ffffff1c}
+#app-dock>button .action-icon{width:21px;height:21px;margin:0}
+#app-dock #dock-handle{order:initial;width:30px;height:44px;border-radius:12px;backdrop-filter:none}
+#app-dock #dock-handle svg{width:19px;height:19px}
+.dock-apps{display:flex;align-items:center;gap:5px;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;overscroll-behavior-inline:contain;padding:1px 5px 3px;border-left:1px solid #ffffff20;border-right:1px solid #ffffff20}
+.dock-app-button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:58px;height:58px;flex:none;padding:3px 3px 7px;border:1px solid transparent;background:transparent;color:#fff;border-radius:13px;touch-action:pan-x}
+.dock-app-button:hover{background:#ffffff16}
+.dock-app-button.is-active{background:#ffffff24;border-color:#ffffff37}
+.dock-site-icon{display:grid;place-items:center;width:31px;height:31px;border-radius:9px;background:linear-gradient(140deg,#7293ca,#3c5a91);color:#fff;font-size:12px;font-weight:650;position:relative;flex:none}
+.dock-site-icon.loaded{background:#f3f7fc}
+.dock-site-icon img{position:absolute;inset:4px;width:23px;height:23px;object-fit:contain;pointer-events:none;-webkit-user-drag:none}
+.dock-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;line-height:12px}
+.dock-indicator{position:absolute;bottom:2px;width:4px;height:4px;border-radius:50%;background:#ffffff80}
+.dock-app-button.is-active .dock-indicator{width:13px;border-radius:3px;background:#84e5ca}
+.dock-app-button.is-minimized .dock-site-icon{opacity:.65}
+.dock-app-button.is-minimized .dock-indicator{background:transparent;border:1px solid #ffffff80}
+#viewer-dock{max-width:100%;align-self:center}
+.app-menu{width:min(330px,92vw);padding:14px;border-radius:19px}
+#app-menu-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app-menu-actions{display:grid;gap:3px}
+.app-menu-action{display:flex;align-items:center;gap:10px;padding:10px;text-align:left;border:0;background:transparent;color:var(--ink);white-space:normal}
+.app-menu-action .action-icon{width:18px;height:18px;flex:none}
+.app-menu-action.app-menu-danger{color:#d54a57;border-top:1px solid var(--line);border-radius:0 0 9px 9px}
+#immersive-main.has-app-dock #health{bottom:max(94px,calc(env(safe-area-inset-bottom) + 94px))}
+#immersive-main.has-app-dock .desktop-content{padding-bottom:115px}
+@media(max-width:650px){
+ .app-window{inset:8px 6px max(83px,calc(env(safe-area-inset-bottom) + 83px));border-radius:13px}
+ .app-window.is-maximized{inset:0 0 max(76px,calc(env(safe-area-inset-bottom) + 76px));border-radius:0}
+ .app-window-bar{padding-left:10px;gap:5px}
+ .app-window-host{display:none}
+ .app-window-action{width:30px;height:30px}
+ #app-dock{padding:5px;gap:3px}
+ #app-dock>button{width:32px}
+ .dock-apps{gap:3px;padding-inline:3px}
+ .dock-app-button{width:50px;height:54px}
+ #app-dock #dock-handle{width:27px}
+}
