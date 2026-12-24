@@ -13,6 +13,7 @@ for(const match of (source+'\n'+desktop).matchAll(/\$\('([^']+)'\)/g)){
  assert.ok(ids.includes(match[1]),'missing DOM ID '+match[1]);
 }
 assert.doesNotMatch(html+source+desktop,/<iframe\b|createElement\(['"]iframe|WebAppWindows|app-workspace|viewer-dock|bookmark-open-mode|pref-dock/);
+assert.doesNotMatch(html+source+desktop,/view-switch|fast-layout|desktop-editbar|tile-dialog|component-dialog|desktop-grid|floating-tile|size-handle|desktopEditing|preferLibrary/);
 assert.equal([...source.matchAll(/window\.open\(/g)].length,1,'all launches use one function');
 assert.doesNotMatch(desktop,/window\.open\(/);
 assert.match(desktop,/\['↗','新标签页打开',\(\)=>open\(b\.url\)\]/);
@@ -24,7 +25,7 @@ function section(text,begin,end){
 const launches=[],notices=[];
 const nodes=new Map([['address',{value:''}],['command-dialog',{open:false}]]);
 const ctx=vm.createContext({
- URL,assert,launches,notices,desktopEditing:false,
+ URL,assert,launches,notices,
  items:[{id:'a',name:'NAS',url:'http://192.168.1.10:8000/',category:'Local'},{id:'b',name:'Media',url:'https://media.example/',category:'Media'}],
  window:{open:(...args)=>launches.push(args)},note:s=>notices.push(s),
  $:id=>nodes.get(id),closeCommand(){nodes.get('command-dialog').open=false;},
@@ -54,12 +55,8 @@ vm.runInContext(code+String.raw`
  open('javascript://example.com');
  assert.equal(launches.length,6);
  assert.equal(notices.length,3);
- desktopEditing=true;
- activateBookmark(items[1]);open('https://example.com');
- assert.equal(launches.length,6);
- desktopEditing=false;
  runCommand('unknown search');
  assert.equal(launches.length,6);
  assert.equal($('command-dialog').open,true);
 `,ctx);
-console.log('tab launch: DOM bindings, unified bookmark/search launch, secure target, URL validation and edit guard passed');
+console.log('tab launch: DOM bindings, unified bookmark/search launch, secure target, URL validation passed');
